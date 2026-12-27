@@ -1,0 +1,122 @@
+import * as THREE from 'three';
+import { STATIONS } from '../route/yellowLine';
+import type { Sim } from '../sim/sim';
+import { notchLabel } from '../controls';
+
+const W = 640, H = 420, FONT = '"Helvetica Neue", Arial, sans-serif';
+const MAX_DIAL = 100;
+const dial = (kmh: number) => Math.PI * (0.8 + 1.4 * Math.min(1, kmh / MAX_DIAL));
+
+export const clock = (s: number) => {
+  const a = Math.abs(Math.round(s));
+  return `${Math.floor(a / 60)}:${String(a % 60).padStart(2, '0')}`;
+};
+
+abstract class Screen {
+  readonly texture: THREE.CanvasTexture;
+  protected readonly g: CanvasRenderingContext2D;
+  constructor() {
+    const c = document.createElement('canvas');
+    c.width = W; c.height = H;
+    this.g = c.getContext('2d')!;
+    this.texture = new THREE.CanvasTexture(c);
+    this.texture.colorSpace = THREE.SRGBColorSpace;
+    this.texture.anisotropy = 8;
+  }
+  protected text(t: string, x: number, y: number, size: number, color = '#e9eef2', align: CanvasTextAlign = 'left', weight = 500) {
+    this.g.fillStyle = color; this.g.textAlign = align; this.g.textBaseline = 'middle';
+    this.g.font = `${weight} ${size}px ${FONT}`; this.g.fillText(t, x, y);
+  }
+  render(sim: Sim, notch: number) {
+    this.g.fillStyle = '#070a0d'; this.g.fillRect(0, 0, W, H);
+    this.draw(sim, notch);
+    this.texture.needsUpdate = true;
+  }
+  protected abstract draw(sim: Sim, notch: number): void;
+}
+
+/** Speed, permitted speed, target and distance. */
+export class SpeedScreen extends Screen {
+  protected draw(sim: Sim) {
+    const { g } = this, cx = 385, cy = 215, r = 172;
+    const speed = sim.train.speedKmh, permitted = sim.atp.view.permitted * 3.6, target = sim.atp.view.target;
+    const state = sim.atp.state;
+    const hot = state === 'intervention' ? '#ff4436' : state === 'warning' ? '#ffa51f' : '#e9eef2';
+
+    g.lineWidth = 12;
+    const arc = (a: number, b: number, color: string, rad = r) => { g.strokeStyle = color; g.beginPath(); g.arc(cx, cy, rad, dial(a), dial(b)); g.stroke(); };
+    arc(0, MAX_DIAL, '#232b32');
+    arc(0, permitted, '#8c979f');
+    if (target && target.speed * 3.6 < permitted) arc(target.speed * 3.6, permitted, '#f2c300');
+    if (speed > permitted) arc(permitted, speed, hot);
+    g.strokeStyle = '#f2c300'; g.lineWidth = 5; g.beginPath();
+    const pa = dial(permitted);
+    g.moveTo(cx + Math.cos(pa) * (r - 26), cy + Math.sin(pa) * (r - 26)); g.lineTo(cx + Math.cos(pa) * (r + 8), cy + Math.sin(pa) * (r + 8)); g.stroke();
+    for (let v = 0; v <= MAX_DIAL; v += 10) {
+      const a = dial(v), long = v % 20 === 0;
+      g.strokeStyle = '#c5ced5'; g.lineWidth = long ? 3 : 2; g.beginPath();
+      g.moveTo(cx + Math.cos(a) * (r - 12), cy + Math.sin(a) * (r - 12)); g.lineTo(cx + Math.cos(a) * (r - (long ? 30 : 22)), cy + Math.sin(a) * (r - (long ? 30 : 22))); g.stroke();
+      if (long) this.text(String(v), cx + Math.cos(a) * (r - 52), cy + Math.sin(a) * (r - 52), 24, '#c5ced5', 'center');
+    }
+    const n = dial(speed);
+    g.strokeStyle = hot; g.lineWidth = 8; g.lineCap = 'round'; g.beginPath();
+    g.moveTo(cx + Math.cos(n) * 50, cy + Math.sin(n) * 50); g.lineTo(cx + Math.cos(n) * (r - 24), cy + Math.sin(n) * (r - 24)); g.stroke(); g.lineCap = 'butt';
+    g.fillStyle = '#10161b'; g.beginPath(); g.arc(cx, cy, 54, 0, 7); g.fill();
+    this.text(String(Math.round(speed)), cx, cy - 2, 58, hot, 'center', 700);
+    this.text('km/h', cx, cy + 78, 20, '#94a0a9', 'center');
+    this.text(`Permitted ${Math.round(permitted)}`, cx, 392, 24, '#f2c300', 'center', 600);
+
+    // Distance to the next target, on a square-root scale so the last metres read clearly.
+    this.text('TARGET', 24, 34, 20, '#94a0a9');
+    this.text(target ? `${Math.round(target.speed * 3.6)}` : '–', 24, 74, 44, target ? '#f2c300' : '#5b666e', 'left', 700);
+    g.fillStyle = '#1a2127'; g.fillRect(28, 112, 34, 240);
+    if (target) {
+      const h = 240 * Math.sqrt(Math.min(1, target.distance / 500));
+      g.fillStyle = '#f2c300'; g.fillRect(28, 352 - h, 34, h);
+      this.text(`${Math.round(target.distance)} m`, 24, 380, 24);
+    }
+    for (const d of [0, 50, 100, 200, 500]) this.text(String(d), 74, 352 - 240 * Math.sqrt(d / 500), 17, '#94a0a9');
+    this.text('CM', 612, 34, 24, '#6fd08c', 'right', 700);
+  }
+}
+
+/** Next stop, doors, effort and running time. */
+export class TrainScreen extends Screen {
+  protected draw(sim: Sim, notch: number) {
+    const { g } = this, s = STATIONS[sim.station];
+    this.text(sim.serving ? 'AT STATION' : 'NEXT STATION', 28, 34, 20, '#94a0a9');
+    this.text(s.name, 28, 78, 42, '#fff', 'left', 700);
+    this.text(s.hindi, 28, 124, 30, '#f2c300');
+    if (!sim.serving) {
+      const d = sim.toMarker;
+      this.text(Math.abs(d) < 30 ? `${d.toFixed(1)} m` : `${Math.round(d)} m`, 612, 78, 40, Math.abs(d) <= 3 ? '#6fd08c' : '#fff', 'right', 700);
+      this.text(`Doors ${s.doors}`, 612, 124, 24, '#94a0a9', 'right');
+    } else if (sim.dwell > 0 && !sim.finished) this.text(`${Math.ceil(sim.dwell)} s`, 612, 78, 40, '#fff', 'right', 700);
+
+    // Eight coaches; the front of the train is on the right.
+    const open = sim.doors.position, colour = sim.doors.closed ? '#6fd08c' : '#ffa51f';
+    for (let i = 0; i < 8; i++) {
+      const x = 28 + i * 73;
+      g.fillStyle = '#1c242b'; g.fillRect(x, 160, 67, 46);
+      g.fillStyle = colour;
+      const y = sim.doors.side === 'left' ? 160 : 200;
+      for (let k = 0; k < 4; k++) g.fillRect(x + 6 + k * 15, y, 9, 6);
+    }
+    this.text(sim.doors.closed ? 'Doors closed' : open === 1 ? `Doors open, ${sim.doors.side}` : `Doors ${sim.doors.state}`, 28, 234, 22, colour);
+
+    this.text('Lever', 28, 284, 20, '#94a0a9');
+    this.text(sim.train.emergency ? 'EMERGENCY' : notchLabel(notch), 28, 322, 36, sim.train.emergency ? '#ff4436' : notch > 0 ? '#6fd08c' : notch < 0 ? '#58a9ff' : '#fff', 'left', 700);
+    const bar = (y: number, label: string, v: number, c: string) => {
+      this.text(label, 270, y, 20, '#94a0a9');
+      g.fillStyle = '#1c242b'; g.fillRect(350, y - 9, 262, 18);
+      g.fillStyle = c; g.fillRect(350, y - 9, 262 * Math.min(1, v), 18);
+    };
+    bar(290, 'Power', sim.train.traction / 0.8, '#6fd08c');
+    bar(324, 'Brake', sim.train.brake / 1.3, '#58a9ff');
+
+    g.fillStyle = '#1c242b'; g.fillRect(28, 356, 584, 2);
+    this.text(`Reverser ${sim.train.reverser}`, 28, 388, 24);
+    const late = sim.lateness;
+    if (!sim.serving && Number.isFinite(late)) this.text(late > 0 ? `${clock(late)} late` : `${clock(late)} in hand`, 612, 388, 24, late > 0 ? '#ffa51f' : '#6fd08c', 'right', 600);
+  }
+}
