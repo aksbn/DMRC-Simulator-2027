@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { STATIONS } from '../route/yellowLine';
+import { shortName, STATIONS } from '../route/yellowLine';
 import type { Sim } from '../sim/sim';
 import { notchLabel } from '../controls';
 
@@ -23,9 +23,9 @@ abstract class Screen {
     this.texture.colorSpace = THREE.SRGBColorSpace;
     this.texture.anisotropy = 8;
   }
-  protected text(t: string, x: number, y: number, size: number, color = '#e9eef2', align: CanvasTextAlign = 'left', weight = 500) {
+  protected text(t: string, x: number, y: number, size: number, color = '#e9eef2', align: CanvasTextAlign = 'left', weight = 500, room?: number) {
     this.g.fillStyle = color; this.g.textAlign = align; this.g.textBaseline = 'middle';
-    this.g.font = `${weight} ${size}px ${FONT}`; this.g.fillText(t, x, y);
+    this.g.font = `${weight} ${size}px ${FONT}`; this.g.fillText(t, x, y, room);
   }
   render(sim: Sim, notch: number) {
     this.g.fillStyle = '#070a0d'; this.g.fillRect(0, 0, W, H);
@@ -85,8 +85,8 @@ export class TrainScreen extends Screen {
   protected draw(sim: Sim, notch: number) {
     const { g } = this, s = STATIONS[sim.station];
     this.text(sim.serving ? 'AT STATION' : 'NEXT STATION', 28, 34, 20, '#94a0a9');
-    this.text(s.name, 28, 78, 42, '#fff', 'left', 700);
-    this.text(s.hindi, 28, 124, 30, '#f2c300');
+    this.text(shortName(s), 28, 78, 42, '#fff', 'left', 700, 425);
+    this.text(s.hindi, 28, 124, 30, '#f2c300', 'left', 500, 425);
     if (!sim.serving) {
       const d = sim.toMarker;
       this.text(Math.abs(d) < 30 ? `${d.toFixed(1)} m` : `${Math.round(d)} m`, 612, 78, 40, Math.abs(d) <= 3 ? '#6fd08c' : '#fff', 'right', 700);

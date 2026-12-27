@@ -1,5 +1,6 @@
 import { KMH, STATIONS, TRAIN } from '../route/yellowLine';
 import { gradientAt, lineLimitAt } from '../route/track';
+import running from '../route/timetable.json';
 import { Sim, type Leader } from './sim';
 
 export const STEP = 1 / 60;
@@ -51,33 +52,30 @@ export class Autopilot {
   }
 }
 
-/** Runs the whole line with no traffic and returns the Sim, for timing and tests. */
-export function runLine(maxSeconds = 1800, leader?: Leader, eachStep?: (sim: Sim) => void) {
-  const sim = new Sim({ leader });
+/** Runs a stretch of line on autopilot and returns the Sim, for timing and tests. */
+export function runLine(start = 0, end = STATIONS.length - 1, leader?: Leader, eachStep?: (sim: Sim) => void) {
+  const sim = new Sim({ leader, start, end });
   const pilot = new Autopilot(sim);
-  const legs: number[] = [0];
-  while (!sim.finished && sim.time < maxSeconds) {
+  const legs: number[] = STATIONS.map(() => 0);
+  while (!sim.finished && sim.time < 7200) {
     pilot.step(STEP);
     sim.step(STEP);
     eachStep?.(sim);
     for (const e of sim.drainEvents()) if (e.type === 'arrived') legs[e.station] = sim.legTime;
-    // legTime restarts only when the next dwell ends, so it still holds the finished leg here.
   }
   return { sim, legs };
 }
 
-let cached: number[] | undefined;
-/** Allowed time per leg: a tidy automatic run plus a margin for a human driver. */
-export function timetable(): number[] {
-  return (cached ??= runLine().legs.map((t) => Math.round(t * 1.12 + 8)));
-}
+/** Allowed seconds per leg: a tidy automatic run (saved by `npm run timetable`) plus a margin for a human driver. */
+export const timetable = (): number[] => running.map((t) => Math.round(t * 1.12 + 8));
 
 /** The train ahead: an autopilot run that started earlier and may be held at one station. */
 export class LeadTrain implements Leader {
-  readonly sim = new Sim();
+  readonly sim: Sim;
   private readonly pilot: Autopilot;
   private gone = 0;
-  constructor(headStart = 110, holdAt = -1, holdFor = 0) {
+  constructor(start = 0, end = STATIONS.length - 1, headStart = 115, holdAt = -1, holdFor = 0) {
+    this.sim = new Sim({ start, end });
     this.pilot = new Autopilot(this.sim, (i) => (i === holdAt ? holdFor : 0));
     for (let t = 0; t < headStart; t += STEP) this.step(STEP);
   }
@@ -87,6 +85,6 @@ export class LeadTrain implements Leader {
     this.sim.step(dt);
     this.sim.drainEvents();
   }
-  /** Once its last stop is done it runs on beyond the modelled line. */
+  /** Once its last stop is done it runs on beyond this run. */
   tail() { return this.gone > 45 ? Infinity : this.sim.train.s - TRAIN.length; }
 }

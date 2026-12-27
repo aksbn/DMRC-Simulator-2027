@@ -1,52 +1,86 @@
 import * as THREE from 'three';
 import { STATIONS } from '../route/yellowLine';
-import { TRACK_END, TRACK_START } from '../route/track';
+import { structureAt, TRACK_END, TRACK_START, type Structure } from '../route/track';
+import { buildElevatedStation } from './elevated-station';
 import { buildStation } from './station';
 import { buildTunnel } from './tunnel';
+import { buildRamp, buildViaduct } from './viaduct';
 import { stationSpan } from './layout';
 
-const AHEAD = 520, BEHIND = 230, CHUNK = 60;
+const AHEAD = 560, AHEAD_OPEN = 720, BEHIND = 240, CHUNK = 60;
+/** Repeated parts smaller than this (metres) are only drawn close to the train. */
+const SMALL = 0.45, SMALL_RANGE = 130, MEDIUM = 1.3, MEDIUM_RANGE = 330;
+const BUILD: Record<Structure, (from: number, to: number) => THREE.Group> = { tunnel: buildTunnel, viaduct: buildViaduct, ramp: buildRamp };
 
-interface Piece { from: number; to: number; build: () => THREE.Group; group?: THREE.Group }
+interface Piece { from: number; to: number; open: boolean; build: () => THREE.Group; group?: THREE.Group; fine?: { mesh: THREE.Object3D; range: number }[] }
 
-/** Keeps only the tunnel and stations near the train in memory. */
+/** Keeps only the tunnel, viaduct and stations near the train in memory. */
 export class World {
   readonly group = new THREE.Group();
   private readonly pieces: Piece[] = [];
+  private checked = NaN;
+  private pending = false;
 
   constructor() {
     let c = TRACK_START;
-    const tunnelTo = (end: number) => {
-      const n = Math.max(1, Math.round((end - c) / CHUNK));
-      const start = c;
-      for (let i = 0; i < n; i++) {
-        const from = start + ((end - start) * i) / n, to = start + ((end - start) * (i + 1)) / n;
-        this.pieces.push({ from, to, build: () => buildTunnel(from, to) });
+    const lineTo = (end: number) => {
+      while (c < end - 0.01) {
+        // Split where the line changes from viaduct to ramp to tunnel, then into even chunks.
+        const kind = structureAt(c + 0.5);
+        let stop = c + 1;
+        while (stop < end && structureAt(stop + 0.5) === kind) stop++;
+        if (stop >= end) stop = end;
+        else {
+          // Find the change to the millimetre: portal and abutment walls sit exactly on it.
+          let lo = stop - 0.5, hi = stop + 0.5;
+          for (let i = 0; i < 12; i++) { const m = (lo + hi) / 2; if (structureAt(m) === kind) lo = m; else hi = m; }
+          stop = hi;
+        }
+        const start = c, n = Math.max(1, Math.round((stop - c) / CHUNK));
+        for (let i = 0; i < n; i++) {
+          const from = start + ((stop - start) * i) / n, to = start + ((stop - start) * (i + 1)) / n;
+          this.pieces.push({ from, to, open: kind !== 'tunnel', build: () => BUILD[kind](from, to) });
+        }
+        c = stop;
       }
       c = end;
     };
     STATIONS.forEach((s, i) => {
       const { from, to } = stationSpan(s);
-      tunnelTo(from);
-      this.pieces.push({ from, to, build: () => buildStation(i) });
+      lineTo(from);
+      this.pieces.push({ from, to, open: s.elevated, build: () => (s.elevated ? buildElevatedStation(i) : buildStation(i)) });
       c = to;
     });
-    tunnelTo(TRACK_END - 20);
+    lineTo(TRACK_END - 20);
   }
 
   /** Builds at most one new piece per call after the first, to avoid stutter. */
   update(s: number, all = false) {
+    if (!all && !this.pending && Math.abs(s - this.checked) < 4) return;
+    this.checked = s;
     let budget = all ? Infinity : 1;
-    const near = this.pieces
-      .filter((p) => p.to > s - BEHIND && p.from < s + AHEAD)
-      .sort((a, b) => Math.abs(a.from - s) - Math.abs(b.from - s));
-    for (const p of near) if (!p.group && budget-- > 0) this.group.add((p.group = p.build()));
-    for (const p of this.pieces) {
-      if (p.group && (p.to < s - BEHIND - 60 || p.from > s + AHEAD + 60)) {
-        this.group.remove(p.group);
-        p.group.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose(); });
-        p.group = undefined;
-      }
+    this.pending = false;
+    const wanted = (p: Piece, slack = 0) => p.to > s - BEHIND - slack && p.from < s + (p.open ? AHEAD_OPEN : AHEAD) + slack;
+    const missing = this.pieces.filter((p) => !p.group && wanted(p)).sort((a, b) => Math.abs(a.from - s) - Math.abs(b.from - s));
+    for (const p of missing) {
+      if (budget-- <= 0) { this.pending = true; break; }
+      this.group.add((p.group = p.build()));
+      p.fine = [];
+      p.group.traverse((o) => {
+        if (!(o instanceof THREE.InstancedMesh)) return;
+        o.geometry.computeBoundingSphere();
+        const r = o.geometry.boundingSphere!.radius;
+        if (r < MEDIUM) p.fine!.push({ mesh: o, range: r < SMALL ? SMALL_RANGE : MEDIUM_RANGE });
+      });
+    }
+    for (const p of this.pieces) if (p.group && !wanted(p, 60)) {
+      this.group.remove(p.group);
+      p.group.traverse((o) => { if (o instanceof THREE.InstancedMesh) o.dispose(); if (o instanceof THREE.Mesh) o.geometry.dispose(); });
+      p.group = undefined;
+    }
+    for (const p of this.pieces) if (p.group) {
+      const away = Math.max(p.from - s, s - p.to, 0);
+      for (const f of p.fine!) f.mesh.visible = away < f.range;
     }
   }
 }

@@ -59,6 +59,8 @@ export class Atp {
       this.state = 'intervention';
       this.interventions++;
     } else this.state = speed > permitted + WARN_MARGIN ? 'warning' : 'ok';
-    return this.state === 'intervention' ? TRAIN.serviceBrake : 0;
+    if (this.state !== 'intervention') return 0;
+    // Past the end of authority, brake as hard as the train can.
+    return this.view.permitted === 0 && v > 0 ? TRAIN.emergencyBrake : TRAIN.serviceBrake;
   }
 }

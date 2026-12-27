@@ -1,37 +1,49 @@
 import { describe, expect, it } from 'vitest';
 import { LINE, STATIONS, TRAIN } from '../src/route/yellowLine';
-import { curvatureAt, gradientAt, lineLimitAt, positionAt } from '../src/route/track';
+import { curvatureAt, elevationAt, gradientAt, lineLimitAt, positionAt, structureAt, TRACK_END, TRACK_START } from '../src/route/track';
 import { Atp, supervise } from '../src/sim/atp';
-import { LeadTrain, runLine, STEP, timetable } from '../src/sim/autopilot';
+import { LeadTrain, runLine, STEP } from '../src/sim/autopilot';
 import { TrainPhysics } from '../src/sim/physics';
 import { scoreStop, type StopRecord } from '../src/sim/scoring';
 import { Sim } from '../src/sim/sim';
-import { PLATFORM, TUNNEL } from '../src/world/layout';
+import { PLATFORM, stationAt, TUNNEL } from '../src/world/layout';
 
 const run = (seconds: number, f: () => void) => { for (let t = 0; t < seconds; t += STEP) f(); };
 
 describe('route', () => {
-  it('matches the measured station distances', () => {
-    const plan = [0, 1040, 2135, 2874, 4098, 5332, 6155];
-    STATIONS.forEach((s, i) => expect(Math.abs(s.chainage - plan[i])).toBeLessThan(2));
+  it('has all 37 stations, in order, with the published mix of levels and platforms', () => {
+    expect(STATIONS).toHaveLength(37);
+    expect(STATIONS[0].name).toBe('Samaypur Badli');
+    expect(STATIONS[36].name).toBe('Millennium City Centre Gurugram');
+    expect(STATIONS.map((s) => (s.elevated ? 'E' : 'U')).join('')).toBe('E'.repeat(7) + 'U'.repeat(20) + 'E'.repeat(10));
+    expect(STATIONS.filter((s) => s.platform === 'island').map((s) => STATIONS.indexOf(s) + 1)).toEqual([3, 12, 13, 14, 15, 16, 17, 19, 20, 21, 22, 23, 24, 25, 26, 27]);
+    STATIONS.slice(1).forEach((s, i) => expect(s.chainage - STATIONS[i].chainage).toBeGreaterThan(600));
+    expect(STATIONS[36].chainage).toBeGreaterThan(46500);
+    expect(STATIONS[36].chainage).toBeLessThan(49500);
   });
   it('is continuous and true to scale', () => {
-    let a = positionAt(-250);
-    for (let c = -249; c < 6340; c++) {
-      const b = positionAt(c);
-      const d = Math.hypot(b.x - a.x, b.z - a.z);
-      expect(d).toBeGreaterThan(0.9);
-      expect(d).toBeLessThan(1.05);
+    let a = positionAt(TRACK_START + 10);
+    for (let c = TRACK_START + 11; c < TRACK_END - 10; c++) {
+      const b = positionAt(c), d = Math.hypot(b.x - a.x, b.z - a.z);
+      if (d < 0.88 || d > 1.05) throw new Error(`step of ${d.toFixed(2)} m at ${c}`);
       a = b;
     }
   });
-  it('has drivable curves, gradients and limits', () => {
-    for (let c = -200; c < 6300; c += 5) {
-      expect(Math.abs(curvatureAt(c))).toBeLessThan(1 / 170);
-      expect(Math.abs(gradientAt(c))).toBeLessThan(0.035);
-      expect(lineLimitAt(c)).toBeGreaterThanOrEqual(40);
-      expect(lineLimitAt(c)).toBeLessThanOrEqual(LINE.maxSpeed);
+  it('has drivable curves, gradients and limits, and level platforms', () => {
+    for (let c = TRACK_START + 40; c < TRACK_END - 40; c += 5) {
+      if (Math.abs(curvatureAt(c)) > 1 / 120) throw new Error(`radius ${(1 / curvatureAt(c)).toFixed(0)} at ${c}`);
+      if (Math.abs(gradientAt(c)) > 0.042) throw new Error(`gradient ${gradientAt(c)} at ${c}`);
+      if (lineLimitAt(c) < 35 || lineLimitAt(c) > LINE.maxSpeed) throw new Error(`limit ${lineLimitAt(c)} at ${c}`);
     }
+    for (const s of STATIONS) for (let d = -180; d <= 8; d += 4) expect(elevationAt(s.chainage + d)).toBeCloseTo(-s.depth, 3);
+  });
+  it('surfaces exactly twice', () => {
+    const kinds: string[] = [];
+    for (let c = TRACK_START; c < TRACK_END; c += 5) if (structureAt(c) !== kinds.at(-1)) kinds.push(structureAt(c));
+    expect(kinds).toEqual(['viaduct', 'ramp', 'tunnel', 'ramp', 'viaduct']);
+  });
+  it('finds stations by chainage', () => {
+    STATIONS.forEach((s, i) => { expect(stationAt(s.chainage)).toBe(i); expect(stationAt(s.chainage - 178)).toBe(i); expect(stationAt(s.chainage + 60)).toBe(-1); });
   });
 });
 
@@ -45,7 +57,7 @@ describe('physics', () => {
     expect(n / 60).toBeLessThan(16);
   });
   it.each([[-1, false, 200, 235], [0, true, 150, 185]])('stops from 72 km/h (demand %s, emergency %s)', (demand, emergency, min, max) => {
-    const t = new TrainPhysics(3300);
+    const t = new TrainPhysics(STATIONS[1].chainage);
     t.brake = 0; t.v = 20; t.demand = demand; t.emergency = emergency;
     const from = t.s;
     run(60, () => t.step(STEP));
@@ -54,23 +66,23 @@ describe('physics', () => {
     expect(t.s - from).toBeLessThan(max);
   });
   it('holds still on the brake', () => {
-    const t = new TrainPhysics(1500);
+    const t = new TrainPhysics(9300);
     run(20, () => t.step(STEP));
-    expect(t.s).toBe(1500);
+    expect(t.s).toBe(9300);
   });
 });
 
 describe('speed supervision', () => {
   it('brakes the train when it is driven too fast, then lets go', () => {
     const atp = new Atp();
-    expect(atp.step(700, 40, 5000)).toBe(TRAIN.serviceBrake);
+    expect(atp.step(3500, 40, 9000)).toBe(TRAIN.serviceBrake);
     expect(atp.state).toBe('intervention');
-    expect(atp.step(700, 5, 5000)).toBe(0);
+    expect(atp.step(3500, 5, 9000)).toBe(0);
     expect(atp.state).toBe('ok');
   });
   it('allows less speed as the end of authority nears', () => {
-    expect(supervise(800, 850).permitted).toBeLessThan(supervise(700, 850).permitted);
-    expect(supervise(860, 850).permitted).toBe(0);
+    expect(supervise(3600, 3650).permitted).toBeLessThan(supervise(3500, 3650).permitted);
+    expect(supervise(3660, 3650).permitted).toBe(0);
   });
   it('stops a driver who never brakes before the starting signal is far behind', () => {
     const sim = new Sim();
@@ -103,10 +115,10 @@ describe('doors', () => {
     sim.closeDoors();
     run(4, () => sim.step(STEP));
     sim.train.s = STATIONS[1].chainage - 10;
-    expect(sim.openDoors('right')).toBe('not-at-platform');
+    expect(sim.openDoors('left')).toBe('not-at-platform');
     sim.train.s = STATIONS[1].chainage - 1;
-    expect(sim.openDoors('left')).toBe('wrong-side');
-    expect(sim.openDoors('right')).toBeNull();
+    expect(sim.openDoors('right')).toBe('wrong-side');
+    expect(sim.openDoors('left')).toBeNull();
     expect(sim.results).toHaveLength(1);
   });
 });
@@ -121,8 +133,8 @@ describe('setting back', () => {
     expect(sim.setReverser('R')).toBe(true);
     for (let i = 0; i < 6000 && sim.toMarker < -1; i++) { sim.setDemand(sim.train.v < -0.8 ? 0 : 0.25); sim.step(STEP); }
     run(5, () => { sim.setDemand(-0.5); sim.step(STEP); });
-    expect(sim.platformSide).toBe('right');
-    expect(sim.openDoors('right')).toBeNull();
+    expect(sim.platformSide).toBe('left');
+    expect(sim.openDoors('left')).toBeNull();
   });
 });
 
@@ -154,24 +166,25 @@ describe('scoring', () => {
 });
 
 describe('full route', () => {
-  it('autopilot serves every station within 0.5 m and without intervention', () => {
-    const { sim, legs } = runLine();
-    console.log('legs (s)', legs.map((t) => t.toFixed(0)).join(' '), 'total', sim.time.toFixed(0));
-    console.log('errors (m)', sim.results.map((r) => r.record.error.toFixed(2)).join(' '), 'decel', sim.results.map((r) => r.record.stopDecel.toFixed(2)).join(' '));
+  it('autopilot serves all 37 stations within 0.5 m and without intervention', () => {
+    const { sim } = runLine();
     expect(sim.finished).toBe(true);
     expect(sim.results.map((r) => r.record.station)).toEqual(STATIONS.slice(1).map((s) => s.name));
     expect(sim.atp.interventions).toBe(0);
     for (const r of sim.results) expect(Math.abs(r.record.error)).toBeLessThan(0.5);
-    expect(timetable()).toHaveLength(STATIONS.length);
+  });
+  it('can run any part of the line', () => {
+    const { sim } = runLine(5, 8);
+    expect(sim.results.map((r) => r.record.station)).toEqual(['Model Town', 'Guru Tegh Bahadur Nagar', 'Vishwavidyalaya']);
+    expect(() => new Sim({ start: 4, end: 4 })).toThrow();
   });
   it('keeps its distance from a delayed train in front', () => {
-    const lead = new LeadTrain(110, 3, 90);
+    const lead = new LeadTrain(11, 17, 110, 14, 90);
     let closest = Infinity;
-    const { sim } = runLine(1800, lead, (s) => {
+    const { sim } = runLine(11, 17, lead, (s) => {
       lead.step(STEP);
       closest = Math.min(closest, lead.tail() - s.train.s);
     });
-    console.log('closest', closest.toFixed(0), 'held', sim.time.toFixed(0));
     expect(sim.finished).toBe(true);
     expect(closest).toBeGreaterThan(30);
     expect(sim.atp.interventions).toBe(0);

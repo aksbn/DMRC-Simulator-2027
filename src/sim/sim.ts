@@ -23,17 +23,22 @@ export interface SimOptions {
   allowed?: number[];
   leader?: Leader;
   firstDwell?: number;
+  /** Station indices to run between; the whole line by default. */
+  start?: number;
+  end?: number;
 }
 
 const LEADER_GAP = 60; // m kept behind the train in front
 
 export class Sim {
-  readonly train = new TrainPhysics(STATIONS[0].chainage);
+  readonly train: TrainPhysics;
+  readonly start: number;
+  readonly end: number;
   readonly doors = new Doors();
   readonly atp = new Atp();
   time = 0;
   /** Station being served, or the next one to reach. */
-  station = 0;
+  station: number;
   /** True from the doors opening at `station` until the train is released. */
   serving = true;
   finished = false;
@@ -54,14 +59,19 @@ export class Sim {
   private announced = false;
 
   constructor(private readonly opts: SimOptions = {}) {
+    this.start = opts.start ?? 0;
+    this.end = opts.end ?? STATIONS.length - 1;
+    if (this.end <= this.start) throw new Error('A run needs at least two stations');
+    this.station = this.start;
+    this.train = new TrainPhysics(STATIONS[this.start].chainage);
     this.doors.state = 'open';
     this.doors.position = 1;
-    this.doors.side = STATIONS[0].doors;
+    this.doors.side = STATIONS[this.start].doors;
     this.dwell = opts.firstDwell ?? 12;
     this.updateAuthority();
   }
 
-  get last() { return this.station === STATIONS.length - 1; }
+  get last() { return this.station === this.end; }
   /** Metres still to run to the stop marker; negative once past it. */
   get toMarker() { return STATIONS[this.station].chainage - this.train.s; }
   get allowedTime() { return this.opts.allowed?.[this.station] ?? Infinity; }

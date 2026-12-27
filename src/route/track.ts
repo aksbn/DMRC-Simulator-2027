@@ -44,24 +44,39 @@ export function curvatureAt(c: number, span = 30): number {
   return d / span;
 }
 
-/** Level through each platform, with an eased climb or fall between them (ESTIMATED profile). */
-export function elevationAt(c: number): number {
-  const n = STATIONS.length;
-  if (c <= STATIONS[0].chainage + 15) return -STATIONS[0].depth;
-  for (let i = 1; i < n; i++) {
-    const from = STATIONS[i - 1].chainage + 15, to = STATIONS[i].chainage - LINE.platformLength - 10;
-    if (c < from) return -STATIONS[i - 1].depth;
-    if (c <= to) {
-      const t = (c - from) / (to - from);
-      const e = 0.5 - 0.5 * Math.cos(Math.PI * t);
-      return -(STATIONS[i - 1].depth + e * (STATIONS[i].depth - STATIONS[i - 1].depth));
-    }
+const ELEVATION_STEP = 2;
+const elevations = (() => {
+  // Level through each platform, with an eased climb or fall between them (ESTIMATED profile).
+  const out = new Float32Array(Math.ceil((TRACK_END - TRACK_START) / ELEVATION_STEP) + 2);
+  let next = 1;
+  for (let i = 0; i < out.length; i++) {
+    const c = TRACK_START + i * ELEVATION_STEP;
+    while (next < STATIONS.length && c > STATIONS[next].chainage + 15) next++;
+    const a = STATIONS[Math.min(next, STATIONS.length) - 1], b = STATIONS[Math.min(next, STATIONS.length - 1)];
+    const from = a.chainage + 15, to = b.chainage - LINE.platformLength - 10;
+    const t = a === b ? 1 : Math.max(0, Math.min(1, (c - from) / (to - from)));
+    out[i] = -(a.depth + (0.5 - 0.5 * Math.cos(Math.PI * t)) * (b.depth - a.depth));
   }
-  return -STATIONS[n - 1].depth;
+  return out;
+})();
+
+/** Height of the rails above ground, metres. */
+export function elevationAt(c: number): number {
+  const u = Math.max(0, Math.min(elevations.length - 1.001, (c - TRACK_START) / ELEVATION_STEP));
+  const i = Math.floor(u);
+  return elevations[i] + (u - i) * (elevations[i + 1] - elevations[i]);
+}
+
+/** Viaduct on piers, open ramp between retaining walls, or bored tunnel. */
+export type Structure = 'viaduct' | 'ramp' | 'tunnel';
+export const VIADUCT_FROM = 4, TUNNEL_BELOW = -6.4;
+export function structureAt(c: number): Structure {
+  const e = elevationAt(c);
+  return e >= VIADUCT_FROM ? 'viaduct' : e <= TUNNEL_BELOW ? 'tunnel' : 'ramp';
 }
 
 /** Rise over run; positive is uphill southbound. */
-export const gradientAt = (c: number) => (elevationAt(c + 1) - elevationAt(c - 1)) / 2;
+export const gradientAt = (c: number) => (elevationAt(c + 2) - elevationAt(c - 2)) / 4;
 
 const limits: number[] = (() => {
   const raw = pts.map((_, i) => {

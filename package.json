@@ -8,12 +8,14 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
+    "timetable": "SAVE_TIMETABLE=1 vitest run tests/timetable.test.ts",
     "fetch-route": "node scripts/fetch-route.mjs"
   },
   "dependencies": {
     "three": "^0.188.0"
   },
   "devDependencies": {
+    "@types/node": "^26.6.12",
     "@types/three": "^0.188.0",
     "sharp": "^0.35.6",
     "typescript": "^7.1.2",

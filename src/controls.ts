@@ -6,10 +6,11 @@ export const notchDemand = (n: number) => (n > 0 ? n / NOTCH_MAX : n / -NOTCH_MI
 
 export type Action =
   | 'power' | 'brake' | 'neutral' | 'emergency' | 'reset' | 'doors-left' | 'doors-right' | 'doors-close'
-  | 'horn' | 'lights' | 'reverser' | 'autopilot' | 'hints' | 'pause';
+  | 'horn' | 'lights' | 'reverser' | 'autopilot' | 'hints' | 'pause' | 'view' | 'mute' | 'map';
 
 export const KEYS: Record<string, Action> = {
   KeyW: 'power', ArrowUp: 'power', KeyS: 'brake', ArrowDown: 'brake', KeyX: 'neutral',
   Space: 'emergency', KeyR: 'reset', KeyQ: 'doors-left', KeyE: 'doors-right', KeyC: 'doors-close',
   KeyH: 'horn', KeyL: 'lights', KeyF: 'reverser', KeyP: 'autopilot', KeyT: 'hints', Escape: 'pause',
+  KeyV: 'view', KeyM: 'mute', KeyN: 'map',
 };

@@ -1,6 +1,7 @@
 # Yellow Line cab simulator
 
-Drive a metro train from the cab, Kashmere Gate to Central Secretariat, in the browser.
+Drive a metro train from the cab along the whole Delhi Metro Yellow Line, or any part of it, in the browser.
+All 37 stations, Samaypur Badli to Millennium City Centre Gurugram, on viaduct and in tunnel.
 
     npm install
     npm run dev      # then open the address it prints
@@ -9,7 +10,12 @@ Drive a metro train from the cab, Kashmere Gate to Central Secretariat, in the b
 
 - `src/sim` has no graphics code and is fully testable.
 - `src/route/yellowLine.ts` holds the train and line figures. Values marked ESTIMATE have no published source.
+- `npm run timetable` updates the saved running times after changing the route or train figures.
+- `node scripts/process-textures.mjs` turns the originals in `assets/source` into `public/textures`.
+- `node scripts/make-announcements.mjs` records the announcements with macOS's built-in voices. Apple's licence for those
+  voices covers personal use, so replace the clips in `public/audio` before publishing this.
 - `npm run fetch-route` rebuilds the track geometry from OpenStreetMap.
-- `assets/prompts` records the prompts used for ChatGPT-generated art.
+- `assets/prompts` records the prompts used for ChatGPT's art and 3D code.
+- Still to come from ChatGPT: `facade-glass`, `facade-tower`, `asphalt` and `ground` in `assets/source/textures`. Until then the city draws simple patterns there.
 
 Unofficial fan project, not connected with DMRC. Track geometry © OpenStreetMap contributors, ODbL 1.0.
