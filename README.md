@@ -9,6 +9,8 @@ All 37 stations, Samaypur Badli to Millennium City Centre Gurugram, on viaduct a
     npm run build
 
 - `src/sim` has no graphics code and is fully testable.
+- `src/sim/cab-systems.ts` holds the driver's switches: key, parking brake, RM/CM/ATO, vigilance and lights.
+- `src/cab` is the cab, built entirely in code after the cab shown in DMRC's film "Know your metro train operator".
 - `src/route/yellowLine.ts` holds the train and line figures. Values marked ESTIMATE have no published source.
 - `npm run timetable` updates the saved running times after changing the route or train figures.
 - `node scripts/process-textures.mjs` turns the originals in `assets/source` into `public/textures`.

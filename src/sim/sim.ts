@@ -50,6 +50,10 @@ export class Sim {
   held = 0;
   authority = 0;
   heldByTraffic = false;
+  /** Set by the cab: no traction while the key is off or the parking brake is on. */
+  interlock = false;
+  /** Set by the cab: highest speed the driving mode allows, m/s. */
+  speedCap = Infinity;
   readonly results: { record: StopRecord; score: StopScore }[] = [];
   readonly events: SimEvent[] = [];
   private emergencyUses = 0;
@@ -173,10 +177,10 @@ export class Sim {
 
     this.updateAuthority();
     if (this.heldByTraffic) this.held += dt;
-    this.train.tractionCut = !this.doors.closed || this.serving;
+    this.train.tractionCut = !this.doors.closed || this.serving || this.interlock;
 
     const was = this.atp.state;
-    const forced = this.atp.step(this.train.s, this.train.v, this.authority);
+    const forced = this.atp.step(this.train.s, this.train.v, this.authority, this.speedCap);
     if (this.atp.state === 'intervention' && was !== 'intervention') {
       this.legInterventions++;
       this.events.push({ type: 'intervention' });

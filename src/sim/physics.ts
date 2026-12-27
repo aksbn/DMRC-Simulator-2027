@@ -16,6 +16,8 @@ export class TrainPhysics {
   emergency = false;
   /** Set by interlocks. */
   tractionCut = false;
+  /** Spring-applied brake for a standing train. */
+  parking = false;
   /** Effort now reaching the wheels. */
   traction = 0;
   brake = TRAIN.serviceBrake;
@@ -38,7 +40,7 @@ export class TrainPhysics {
     const wantTraction = canPull ? Math.max(0, this.demand) * TRAIN.maxAccel * fade : 0;
     const wantBrake = this.emergency
       ? TRAIN.emergencyBrake
-      : Math.max(forcedBrake, Math.max(0, -this.demand) * TRAIN.serviceBrake);
+      : Math.max(forcedBrake, this.parking ? 0.6 : 0, Math.max(0, -this.demand) * TRAIN.serviceBrake);
 
     const jerk = (this.emergency ? TRAIN.emergencyJerk : TRAIN.jerk) * dt;
     const slew = (x: number, to: number, lag: number) =>

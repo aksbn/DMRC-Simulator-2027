@@ -5,6 +5,7 @@ import { KEYS, NOTCH_MAX, NOTCH_MIN, notchDemand, type Action } from './controls
 import { STATIONS } from './route/yellowLine';
 import { gradientAt } from './route/track';
 import { Autopilot, LeadTrain, STEP, timetable } from './sim/autopilot';
+import { CabSystems } from './sim/cab-systems';
 import { Sim } from './sim/sim';
 import { Hud } from './ui/hud';
 import { LiveMap } from './ui/live-map';
@@ -50,11 +51,14 @@ const BEAM = 340;
 const headlight = new THREE.SpotLight('#fff3dc', BEAM, 200, 0.5, 1, 1.45);
 headlight.position.set(0, 1.5, -0.4);
 headlight.target.position.set(0, 0.2, -34);
-rig.add(cab.group, headlight, headlight.target);
+const flasher = new THREE.PointLight('#ff9a1f', 0, 26, 1.4);
+flasher.position.set(0, 3.3, -1.2);
+rig.add(cab.group, headlight, headlight.target, flasher);
 scene.add(sky.group, line, rig, camera);
 
-let sim: Sim, pilot: Autopilot, lead: LeadTrain;
-let notch = NOTCH_MIN, auto = false, lights = true, running = false;
+let sim: Sim, pilot: Autopilot, lead: LeadTrain, sys: CabSystems;
+let held: Action | null = null;
+let notch = NOTCH_MIN, auto = false, running = false;
 let trip = { from: 5, to: 11 }, day = 1, station = 0;
 
 function setView(id: ViewId) {
@@ -70,6 +74,8 @@ function reset() {
   lead = new LeadTrain(trip.from, trip.to, 115, holdAt, 35 + Math.random() * 40);
   sim = new Sim({ allowed: timetable(), leader: lead, start: trip.from, end: trip.to });
   pilot = new Autopilot(sim);
+  sys = new CabSystems(sim);
+  cab.setRadio('Control centre. Radio check OK.');
   notch = NOTCH_MIN; auto = false; day = opennessAt(sim.train.s);
   sound.silence();
   setView('cab');
@@ -80,6 +86,7 @@ function reset() {
 function begin(from: number, to: number, withAutopilot: boolean) {
   if (from !== trip.from || to !== trip.to || sim.time > 0) { trip = { from, to }; reset(); }
   auto = withAutopilot; running = true; map.visible = true;
+  if (auto) sys.prepare();
   sound.start(); sound.welcome(sim);
 }
 const restart = () => { reset(); begin(trip.from, trip.to, false); };
@@ -95,11 +102,27 @@ const leverFrom = (d: number) => Math.round(d > 0 ? d * NOTCH_MAX : -d * NOTCH_M
 function setNotch(n: number) {
   const next = Math.max(NOTCH_MIN, Math.min(NOTCH_MAX, n));
   if (next !== notch) sound.click();
-  notch = next; auto = false;
+  notch = next;
+  if (auto) { auto = false; sys.touch(); }
+  if (sys.takeOver()) hud.toast('ATO off', 'You have the train, in coded manual.', 3);
 }
+
+/** What the control centre says when called. */
+function controlCentre() {
+  const gap = lead.tail() - sim.train.s;
+  if (sim.heldByTraffic) return `Train ahead, ${Math.max(0, Math.round(gap / 10) * 10)} m. Follow cab signals.`;
+  if (sim.serving) return sim.dwell > 0 ? 'Continue boarding. Depart on signal.' : 'Line clear. Close doors and depart.';
+  if (sim.lateness > 10) return `You are ${Math.round(sim.lateness)} s late. Keep to permitted speed.`;
+  return `Line clear to ${STATIONS[sim.station].name}.`;
+}
+
+/** Reports a refused control on screen; otherwise clicks. */
+function tried(why: string | null) { if (why) hud.toast('Not now', why, 3); else sound.click(); }
 
 function act(a: Action) {
   if (!running) return;
+  sys.touch();
+  cab.press(a);
   switch (a) {
     case 'power': setNotch(notch + 1); break;
     case 'brake': setNotch(notch - 1); break;
@@ -108,11 +131,23 @@ function act(a: Action) {
     case 'reset': if (sim.train.emergency && !sim.resetEmergency()) hud.toast('Not yet', 'Stop the train with the lever out of power, then reset.'); break;
     case 'doors-left': sim.openDoors('left'); break;
     case 'doors-right': sim.openDoors('right'); break;
-    case 'doors-close': if (sim.serving && sim.dwell > 0) hud.toast('Passengers still boarding', '', 2.5); else sim.closeDoors(); break;
-    case 'lights': lights = !lights; sound.click(); break;
-    case 'horn': sound.horn(true); break;
+    case 'doors-close': if (sim.doors.closed) hud.toast('Doors are closed', '', 1.5); else if (sim.serving && sim.dwell > 0) hud.toast('Passengers still boarding', '', 2.5); else sim.closeDoors(); break;
+    case 'lights': sys.headlight = ((sys.headlight + 1) % 3) as 0 | 1 | 2; sound.click(); break;
+    case 'dim': sys.headlight = sys.headlight === 1 ? 2 : 1; sound.click(); break;
+    case 'key': tried(sys.toggleKey()); break;
+    case 'parking': { const why = sys.toggleParking(); tried(why); if (!why) sound.airRelease(); break; }
+    case 'mode': { const why = sys.nextMode(); tried(why); if (!why) { if (sys.mode === 'ATO') notch = 0; hud.toast(MODE_NAMES[sys.mode][0], MODE_NAMES[sys.mode][1], 4); } break; }
+    case 'ato': { const why = sys.startAto(); tried(why); if (!why) notch = 0; break; }
+    case 'vigilance': sound.click(); break; // touching any control has already answered it
+    case 'announce': sound.doorsAnnouncement(); break;
+    case 'radio': cab.setRadio(controlCentre()); sound.radio(); break;
+    case 'wiper': sys.wiper = !sys.wiper; sound.click(); break;
+    case 'flasher': sys.flasher = !sys.flasher; sound.click(); break;
+    case 'cab-light': sys.cabLight = !sys.cabLight; sound.click(); break;
+    case 'console-light': sys.consoleLight = !sys.consoleLight; sound.click(); break;
+    case 'horn': held = 'horn'; sound.horn(true); break;
     case 'reverser': if (!sim.setReverser(sim.train.reverser === 'F' ? 'N' : sim.train.reverser === 'N' ? 'R' : 'F')) hud.toast('Stop first', 'The reverser only moves at a stand.', 3); break;
-    case 'autopilot': auto = !auto; if (!auto) notch = leverFrom(sim.train.demand); break;
+    case 'autopilot': auto = !auto; if (auto) sys.prepare(); if (!auto) notch = leverFrom(sim.train.demand); break;
     case 'hints': hud.showHints = !hud.showHints; break;
     case 'view': views.cycle(); setView(views.current); break;
     case 'mute': sound.setMuted(!sound.muted); hud.toast(sound.muted ? 'Sound off' : 'Sound on', '', 1.5); break;
@@ -131,8 +166,9 @@ addEventListener('keydown', (e) => {
   if (e.repeat && a !== 'power' && a !== 'brake') return;
   act(a);
 });
-addEventListener('keyup', (e) => { if (KEYS[e.code] === 'horn') sound.horn(false); });
-addEventListener('blur', () => sound.horn(false));
+const releaseHorn = () => { held = null; sound.horn(false); };
+addEventListener('keyup', (e) => { if (KEYS[e.code] === 'horn') releaseHorn(); });
+addEventListener('blur', releaseHorn);
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
 
 // Pointer: click controls, drag the lever, or drag anywhere else to look round.
@@ -155,9 +191,14 @@ canvas.addEventListener('pointerdown', (e) => {
 canvas.addEventListener('pointermove', (e) => {
   if (drag === 'look') views.look(e.movementX, e.movementY);
   else if (drag === 'lever') setNotch(fromNotch + Math.round((fromY - e.clientY) / 18));
-  else canvas.style.cursor = running && pick(e) ? 'pointer' : '';
+  else {
+    const over = running ? pick(e) : undefined;
+    canvas.style.cursor = over && (over.userData.action || over.userData.lever) ? 'pointer' : '';
+    hud.tip(over?.userData.label, e.clientX, e.clientY);
+  }
 });
-for (const t of ['pointerup', 'pointercancel'] as const) canvas.addEventListener(t, () => { drag = null; sound.horn(false); });
+for (const t of ['pointerup', 'pointercancel'] as const) canvas.addEventListener(t, () => { drag = null; releaseHorn(); });
+canvas.addEventListener('pointerleave', () => hud.tip(undefined, 0, 0));
 
 function resize() {
   camera.aspect = innerWidth / innerHeight;
@@ -166,6 +207,12 @@ function resize() {
 }
 addEventListener('resize', resize);
 
+const MODE_NAMES = {
+  ATO: ['ATO', 'The train drives itself. Close the doors, then press ATO start (G).'],
+  CM: ['Coded manual', 'You drive, with the cab signals protecting the train.'],
+  RM: ['Restricted manual', 'You drive, up to 25 km/h.'],
+} as const;
+
 const REFUSED = {
   moving: 'Stop the train first.',
   'not-at-platform': 'Stop within 3 m of the marker first.',
@@ -173,7 +220,12 @@ const REFUSED = {
 };
 
 function advance(dt: number, silent = false) {
-  if (auto) { pilot.step(dt); notch = leverFrom(sim.train.demand); } else sim.setDemand(notchDemand(notch));
+  if (auto) { pilot.step(dt); notch = leverFrom(sim.train.demand); sys.touch(); }
+  else {
+    const was = sys.vigilance;
+    sys.step(dt, notchDemand(notch));
+    if (!silent && sys.vigilance === 'alert' && was === 'ok') sound.vigilance();
+  }
   sim.step(dt);
   lead.step(dt);
   for (const e of sim.drainEvents()) {
@@ -205,7 +257,10 @@ function draw(dt: number) {
   fog.color.lerpColors(TUNNEL_FOG, HAZE, day); fog.near = 90 + 310 * day; fog.far = 500 + 2100 * day;
   setCrowdLight(1 + 0.75 * day);
   pipeline.setDaylight(day);
-  headlight.intensity = lights ? BEAM : 0;
+  const beam = sys.key ? sys.headlight / 2 : 0, lights = beam > 0;
+  headlight.intensity = BEAM * (beam === 0.5 ? 0.35 : beam);
+  // The amber flasher warns people on or near the track.
+  flasher.intensity = sys.flasher && sys.key && performance.now() % 700 < 350 ? 26 : 0;
 
   city.update(s, dt);
   sky.group.visible = city.group.visible;
@@ -219,7 +274,7 @@ function draw(dt: number) {
   signals.update(sim);
   eye.copy(camera.position).add(at);
   crowd.update(sim, eye, dt);
-  if (cab.group.visible) cab.update(sim, notch, lights);
+  if (cab.group.visible) cab.update(sim, notch, sys, day, held);
 }
 
 let last = performance.now(), owed = 0;
@@ -228,7 +283,7 @@ function frame(now: number) {
   owed += dt; last = now;
   while (owed >= STEP) { owed -= STEP; if (running) advance(STEP); }
   draw(running ? dt : 0);
-  hud.update(sim, notch, auto, views.current !== 'cab' && views.current !== 'window');
+  hud.update(sim, notch, auto, sys, views.current !== 'cab' && views.current !== 'window');
   sound.update(sim, running, views.current === 'cab' || views.current === 'saloon' ? views.current : 'outside');
   map.update(sim, Number.isFinite(lead.tail()) ? lead.sim.train.s : null, now);
   pipeline.render(now);
@@ -241,7 +296,7 @@ renderer.setAnimationLoop(frame);
 
 // Test hook for local development only.
 if (import.meta.env.DEV) Object.assign(window, { __sim: {
-  get sim() { return sim; }, renderer, scene, camera, views, setView, sound, begin, stations: STATIONS,
+  get sim() { return sim; }, get sys() { return sys; }, cab, act, setNotch, renderer, scene, camera, views, setView, sound, begin, stations: STATIONS,
   /** Runs the simulation forward without drawing. */
   skip(seconds: number) { for (let t = 0; t < seconds && !sim.finished; t += STEP) advance(STEP, true); world.update(sim.train.s, true); city.update(sim.train.s, 0, true); },
   /** Runs until `metres` short of a station's marker, on autopilot. */

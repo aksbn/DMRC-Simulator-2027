@@ -1,12 +1,15 @@
 import { STATIONS } from '../route/yellowLine';
+import type { CabSystems } from '../sim/cab-systems';
 import type { Sim } from '../sim/sim';
 
 const DOOR_KEY = { left: 'Q', right: 'E' } as const;
 
 /** The one most useful thing to tell the driver now. */
-export function hint(sim: Sim, notch: number): string {
+export function hint(sim: Sim, notch: number, sys: CabSystems): string {
   const s = STATIONS[sim.station], v = sim.train.speedKmh, d = sim.toMarker;
   if (sim.finished) return '';
+  if (sys.vigilance === 'alert') return 'Vigilance alarm: press B or the yellow button now, or the train will stop.';
+  if (!sys.key) return 'The cab is off. Turn the master key with K.';
   if (sim.atp.state === 'intervention') return 'Too fast. The train is braking for you: move the lever to brake.';
   if (sim.train.emergency) return sim.train.stopped ? 'Emergency brake is on. Move the lever to brake (S), then reset it with R.' : 'Emergency brake applied.';
   if (sim.atp.state === 'warning') return 'Over the permitted speed. Brake now (S).';
@@ -15,12 +18,15 @@ export function hint(sim: Sim, notch: number): string {
     return sim.doors.closed ? 'Doors closed.' : sim.doors.state === 'closing' ? 'Doors closing.' : 'Close the doors with C.';
   }
   if (sim.train.stopped) {
+    if (sys.parking) return 'Release the parking brake with J.';
+    if (sys.mode === 'ATO' && !sys.atoBlocked) return 'ATO is ready. Press G to start.';
     if (sim.platformSide) return `Stopped at the marker. Open the ${s.doors} doors with ${DOOR_KEY[s.doors]}.`;
     if (d < -3) return sim.train.reverser === 'R' ? 'Ease back to the marker with a little power (W).' : 'Past the marker. Press F until the reverser shows R, then ease back.';
     if (sim.train.reverser !== 'F') return 'Set the reverser to F with the F key.';
     if (sim.heldByTraffic && sim.authority - sim.train.s < 40) return 'Held by the train in front. Wait here.';
     return d < 40 ? `Stopped ${d.toFixed(0)} m short. Add a little power (W) and creep forward.` : 'Clear to go. Add power with W.';
   }
+  if (sys.mode === 'ATO') return sys.atoRunning ? '' : 'ATO is waiting.';
   const target = sim.atp.view.target;
   // Distance needed at an easy 0.6 m/s², plus two seconds to react.
   const need = (sim.train.v * sim.train.v) / 1.2 + sim.train.v * 2;

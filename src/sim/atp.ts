@@ -48,8 +48,9 @@ export class Atp {
   view: Supervision = { permitted: 0, target: null };
 
   /** Returns the brake rate the supervision is demanding. */
-  step(s: number, v: number, authority: number): number {
+  step(s: number, v: number, authority: number, cap = Infinity): number {
     this.view = supervise(s, authority);
+    this.view.permitted = Math.min(this.view.permitted, cap);
     const speed = Math.abs(v);
     // Setting back to a marker is allowed, but only at walking pace.
     const permitted = v < 0 ? 5 * KMH : this.view.permitted;

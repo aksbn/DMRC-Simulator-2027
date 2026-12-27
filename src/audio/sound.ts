@@ -141,6 +141,14 @@ export class Sound {
     s.connect(f).connect(g).connect(out); s.start(t, Math.random() * 2); s.stop(t + len);
   }
 
+  /** Compressed air as the parking brake goes on or off. */
+  airRelease() { if (this.ctx) { this.hiss(0, 0.8, 1700, 0.4); this.tone(120, 0, 0.08, 0.14, 'triangle'); } }
+  /** Squelch and tones around a call to the control centre. */
+  radio() { if (this.ctx) { this.tone(1250, 0, 0.09, 0.1, 'square', this.speaker); this.hiss(0.1, 0.35, 1600, 0.35, 0.7, this.speaker); this.tone(980, 0.5, 0.07, 0.1, 'square', this.speaker); this.tone(1470, 0.6, 0.1, 0.1, 'square', this.speaker); } }
+  /** Repeated buzz that asks the driver to respond. */
+  vigilance() { if (this.ctx) for (let i = 0; i < 10; i++) this.tone(620, i * 0.6, 0.3, 0.12, 'square'); }
+  doorsAnnouncement() { if (this.ctx) void this.announce(['doors-hi', 'doors-en']); }
+
   click() { if (this.ctx) { this.hiss(0, 0.035, 2300, 0.3, 0.8, this.bed); this.tone(170, 0, 0.04, 0.1, 'triangle'); } }
 
   /** Two-note chime before each announcement. */

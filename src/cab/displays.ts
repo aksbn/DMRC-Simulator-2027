@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { shortName, STATIONS } from '../route/yellowLine';
 import type { Sim } from '../sim/sim';
 import { notchLabel } from '../controls';
+import type { CabSystems } from '../sim/cab-systems';
 
 const W = 640, H = 420, FONT = '"Helvetica Neue", Arial, sans-serif';
 const MAX_DIAL = 100;
@@ -27,17 +28,17 @@ abstract class Screen {
     this.g.fillStyle = color; this.g.textAlign = align; this.g.textBaseline = 'middle';
     this.g.font = `${weight} ${size}px ${FONT}`; this.g.fillText(t, x, y, room);
   }
-  render(sim: Sim, notch: number) {
-    this.g.fillStyle = '#070a0d'; this.g.fillRect(0, 0, W, H);
-    this.draw(sim, notch);
+  render(sim: Sim, notch: number, sys: CabSystems) {
+    this.g.fillStyle = sys.key ? '#070a0d' : '#020303'; this.g.fillRect(0, 0, W, H);
+    if (sys.key) this.draw(sim, notch, sys);
     this.texture.needsUpdate = true;
   }
-  protected abstract draw(sim: Sim, notch: number): void;
+  protected abstract draw(sim: Sim, notch: number, sys: CabSystems): void;
 }
 
 /** Speed, permitted speed, target and distance. */
 export class SpeedScreen extends Screen {
-  protected draw(sim: Sim) {
+  protected draw(sim: Sim, _notch: number, sys: CabSystems) {
     const { g } = this, cx = 385, cy = 215, r = 172;
     const speed = sim.train.speedKmh, permitted = sim.atp.view.permitted * 3.6, target = sim.atp.view.target;
     const state = sim.atp.state;
@@ -76,13 +77,15 @@ export class SpeedScreen extends Screen {
       this.text(`${Math.round(target.distance)} m`, 24, 380, 24);
     }
     for (const d of [0, 50, 100, 200, 500]) this.text(String(d), 74, 352 - 240 * Math.sqrt(d / 500), 17, '#94a0a9');
-    this.text('CM', 612, 34, 24, '#6fd08c', 'right', 700);
+    this.text(sys.mode, 612, 34, 28, sys.mode === 'RM' ? '#ffa51f' : '#6fd08c', 'right', 700);
+    if (sys.mode === 'ATO') this.text(sys.atoRunning ? 'Driving' : sys.atoBlocked ? 'Waiting' : 'Press start', 612, 64, 18, '#94a0a9', 'right');
+    if (sys.vigilance === 'alert') { g.fillStyle = '#ffcf1f'; g.fillRect(cx - 118, 118, 236, 40); this.text('VIGILANCE', cx, 139, 28, '#17130a', 'center', 700); }
   }
 }
 
 /** Next stop, doors, effort and running time. */
 export class TrainScreen extends Screen {
-  protected draw(sim: Sim, notch: number) {
+  protected draw(sim: Sim, notch: number, sys: CabSystems) {
     const { g } = this, s = STATIONS[sim.station];
     this.text(sim.serving ? 'AT STATION' : 'NEXT STATION', 28, 34, 20, '#94a0a9');
     this.text(shortName(s), 28, 78, 42, '#fff', 'left', 700, 425);
@@ -105,7 +108,7 @@ export class TrainScreen extends Screen {
     this.text(sim.doors.closed ? 'Doors closed' : open === 1 ? `Doors open, ${sim.doors.side}` : `Doors ${sim.doors.state}`, 28, 234, 22, colour);
 
     this.text('Lever', 28, 284, 20, '#94a0a9');
-    this.text(sim.train.emergency ? 'EMERGENCY' : notchLabel(notch), 28, 322, 36, sim.train.emergency ? '#ff4436' : notch > 0 ? '#6fd08c' : notch < 0 ? '#58a9ff' : '#fff', 'left', 700);
+    this.text(sim.train.emergency ? 'EMERGENCY' : sys.mode === 'ATO' ? 'ATO' : notchLabel(notch), 28, 322, 36, sim.train.emergency ? '#ff4436' : notch > 0 ? '#6fd08c' : notch < 0 ? '#58a9ff' : '#fff', 'left', 700);
     const bar = (y: number, label: string, v: number, c: string) => {
       this.text(label, 270, y, 20, '#94a0a9');
       g.fillStyle = '#1c242b'; g.fillRect(350, y - 9, 262, 18);
@@ -116,6 +119,7 @@ export class TrainScreen extends Screen {
 
     g.fillStyle = '#1c242b'; g.fillRect(28, 356, 584, 2);
     this.text(`Reverser ${sim.train.reverser}`, 28, 388, 24);
+    if (sys.parking) { g.fillStyle = '#c92a20'; g.fillRect(168, 370, 178, 36); this.text('Parking brake', 257, 389, 22, '#fff', 'center', 700); }
     const late = sim.lateness;
     if (!sim.serving && Number.isFinite(late)) this.text(late > 0 ? `${clock(late)} late` : `${clock(late)} in hand`, 612, 388, 24, late > 0 ? '#ffa51f' : '#6fd08c', 'right', 600);
   }

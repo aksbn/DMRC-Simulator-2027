@@ -8,7 +8,9 @@ export const STEP = 1 / 60;
 /** Drives a Sim through the same controls a player has. Used for tests, timetable and the train in front. */
 export class Autopilot {
   private stopping = false;
-  constructor(private readonly sim: Sim, private readonly extraDwell: (station: number) => number = () => 0) {}
+  constructor(private readonly sim: Sim, private readonly extraDwell: (station: number) => number = () => 0,
+    /** False when the driver works the doors, as in ATO. */
+    private readonly doors = true) {}
   private waited = 0;
 
   step(dt: number) {
@@ -17,13 +19,13 @@ export class Autopilot {
       this.stopping = false;
       sim.setDemand(-1);
       if (sim.dwell > 0) this.waited = 0;
-      else if ((this.waited += dt) >= this.extraDwell(sim.station)) sim.closeDoors();
+      else if (this.doors && (this.waited += dt) >= this.extraDwell(sim.station)) sim.closeDoors();
       return;
     }
     const d = sim.toMarker, v = train.v;
     if (train.stopped && Math.abs(d) < 1) {
       sim.setDemand(-1);
-      sim.openDoors(STATIONS[sim.station].doors);
+      if (this.doors) sim.openDoors(STATIONS[sim.station].doors);
       return;
     }
     // Fastest speed from which every restriction ahead can be met gently.

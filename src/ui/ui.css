@@ -56,3 +56,5 @@ select:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
 details { margin: 18px 0 0; } summary { cursor: pointer; color: var(--dim); margin-bottom: 12px; } summary:focus-visible { outline: 3px solid #fff; outline-offset: 4px; }
 @media (max-width: 1000px) { .hint, .toast { left: 50%; max-width: 92vw; } .hint { top: auto; bottom: 84px; } .map { width: 240px; } .map dl { grid-template-columns: 1fr 1fr; } .map dl div:last-child { display: none; } }
 @media (max-height: 620px) { .map dl div:last-child, .map .small { display: none; } }
+.tip { position: absolute; left: 0; top: 0; padding: 6px 11px; background: #f4f5f3; color: #15181a; border-radius: 5px; font-size: 14px; font-weight: 600; white-space: nowrap; }
+.card h2 { font-size: 15px; margin: 14px 0 8px; color: var(--ink); }
