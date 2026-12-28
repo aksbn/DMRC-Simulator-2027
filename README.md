@@ -1,6 +1,6 @@
 # Yellow Line cab simulator
 
-**Play it here: https://aksbn.github.io/yellow-line-simulator/**
+**Play it here: https://aksbn.github.io/DMRC-Simulator-2027-V1.0.1/**
 
 Drive a metro train from the cab along the whole Yellow Line, in your browser. Best on a laptop or desktop with a keyboard.
 This repository holds the finished game, version 1.0.1.
