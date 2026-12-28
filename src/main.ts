@@ -20,7 +20,7 @@ import { climate, hazeSeen, outdoorLight, setClimate, sunShadow } from './world/
 import { opennessAt, stationAt, TUNNEL } from './world/layout';
 import { HeadlightDust } from './world/dust';
 import { stirDust } from './world/sunbeams';
-import { Crowd, setCrowdLight } from './world/passengers';
+import { Passengers } from './world/passengers';
 import { Oncoming } from './world/oncoming';
 import { tracksShare } from './world/other-track';
 import { Rain } from './world/rain';
@@ -49,10 +49,10 @@ const ui = document.querySelector<HTMLElement>('#ui')!, map = new LiveMap(ui), h
 
 // Everything in `line` uses world coordinates; the group is shifted so the train's front stays near (0,0,0).
 const line = new THREE.Group();
-const world = new World(), signals = new Signals(), crowd = new Crowd(), city = new City(), sky = new Sky(), oncoming = new Oncoming(), rain = new Rain();
+const world = new World(), signals = new Signals(), passengers = new Passengers(), city = new City(), sky = new Sky(), oncoming = new Oncoming(), rain = new Rain();
 const ownTrain = new TrainModel({ interior: true }), leadTrain = new TrainModel({ interior: false });
 leadTrain.setView('outside');
-line.add(city.group, world.group, oncoming.group, signals.group, crowd.group, ownTrain.group, leadTrain.group);
+line.add(city.group, world.group, oncoming.group, signals.group, passengers.view.group, ownTrain.group, leadTrain.group);
 
 const cab = new Cab();
 const rig = new THREE.Group();
@@ -290,7 +290,11 @@ function advance(dt: number, silent = false) {
   }
 }
 
-const at = new THREE.Vector3(), eye = new THREE.Vector3(), watched = new THREE.Vector3();
+/** What the passengers need to know this frame. */
+const scenery = () => ({ sim, others: traffic.near, eye, clock: conditions.clock, inCab: views.current === 'cab', own: (i: number) => ownTrain.coach(i), other: (id: number, i: number) => oncoming.model(id)?.coach(i), strained: pipeline.strained, sees });
+/** Whether something the size of a person can be in the picture. */
+const sight = new THREE.Frustum(), sightline = new THREE.Matrix4(), body = new THREE.Sphere(new THREE.Vector3(), 1.6), sees = (x: number, y: number, z: number) => { body.center.set(x - at.x, y - at.y, z - at.z); return sight.intersectsSphere(body); };
+const at = new THREE.Vector3(), eye = new THREE.Vector3(), gaze = new THREE.Vector3(), watched = new THREE.Vector3();
 const closed = { position: 0, side: 'right' as const };
 function draw(dt: number) {
   const s = sim.train.s;
@@ -316,7 +320,6 @@ function draw(dt: number) {
   renderer.toneMappingExposure = 0.86 - 0.12 * sun + 0.16 * day * (1 - outdoorLight) + 0.36 * station;
   const thick = conditions.fog * day, wetAir = conditions.rain * day;
   fog.color.lerpColors(TUNNEL_FOG, hazeSeen, day); const haze = conditions.smog * day; fog.near = (90 + 310 * day) * (1 - 0.985 * thick) * (1 - 0.6 * wetAir) * (1 - 0.8 * haze); fog.far = (500 + 2100 * day) * (1 - 0.88 * thick) * (1 - 0.55 * wetAir) * (1 - 0.55 * haze);
-  setCrowdLight((1 + 0.75 * sun) * (here < 0 ? 1 - 0.5 * unlit : 1));
   pipeline.setDaylight(sun);
   const beam = sys.key ? sys.headlight / 2 : 0, lights = beam > 0;
   // Pale railings close by would glare on an open viaduct at full strength, and by day the sun drowns the beam.
@@ -328,7 +331,7 @@ function draw(dt: number) {
   // The amber flasher warns people on or near the track.
   flasher.intensity = sys.flasher && sys.key && performance.now() % 700 < 350 ? 26 : 0;
 
-  city.update(s, dt);
+  camera.getWorldDirection(gaze); city.update(s, dt, false, { x: camera.position.x + at.x, z: camera.position.z + at.z, dx: gaze.x, dz: gaze.z, clock: conditions.clock });
   // On the ramps the street would hide the train from outside cameras, so it is lifted away as in the tunnels.
   if (views.current !== 'cab' && elevationAt(s - views.watching) < -3.4) city.group.visible = false;
   sky.group.visible = city.group.visible;
@@ -351,7 +354,7 @@ function draw(dt: number) {
   eye.copy(camera.position).add(at);
   rain.update(dt, conditions.rain * day, s, camera.position, at, rig, outdoorLight, sys.key ? sys.headlight / 2 : 0);
   oncoming.update(traffic.near, s, eye, conditions, dt);
-  crowd.update(sim, eye, dt, traffic.near);
+  camera.updateMatrixWorld(); sight.setFromProjectionMatrix(sightline.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)); passengers.update(scenery(), dt);
   if (cab.group.visible) {
     lightCab(s, sun, here, dt);
     cab.update(sim, notch, sys, sun, held);
@@ -416,10 +419,12 @@ renderer.setAnimationLoop(frame);
 
 // Test hook for local development only.
 if (import.meta.env.DEV) Object.assign(window, { __sim: {
-  get sim() { return sim; }, pipeline, get sys() { return sys; }, get traffic() { return traffic; }, oncoming, cab, act, setNotch, renderer, scene, camera, views, setView, sound, begin, stations: STATIONS,
+  get sim() { return sim; }, pipeline, get sys() { return sys; }, get traffic() { return traffic; }, oncoming, cab, act, setNotch, renderer, scene, camera, views, setView, sound, begin, passengers, city, stations: STATIONS,
   get conditions() { return conditions; },
   /** Runs the simulation forward without drawing. */
-  skip(seconds: number) { for (let t = 0; t < seconds && !sim.finished; t += STEP) advance(STEP, true); world.update(sim.train.s, true); city.update(sim.train.s, 0, true); },
+  skip(seconds: number) { let owed = 0; for (let t = 0; t < seconds && !sim.finished; t += STEP) { advance(STEP, true); if ((owed += STEP) >= 0.1) { owed -= 0.1; passengers.step(scenery()); } } world.update(sim.train.s, true); city.update(sim.train.s, 0, true); },
+  /** Plays exact game time frame by frame, however slow the page. The last frame stays on screen. */
+  film(seconds: number, rate = 20) { const n = Math.round(seconds * rate); let owed = 0; for (let i = 0; i < n; i++) { owed += 1 / rate; while (owed >= STEP) { owed -= STEP; if (!sim.finished) advance(STEP, true); } draw(1 / rate); if (i === n - 1) pipeline.render(performance.now()); } },
   /** Runs until `metres` short of a station's marker, on autopilot. */
   goto(station: number, metres: number) { auto = true; for (let i = 0; i < 2e5 && !(sim.station === station && sim.toMarker <= metres) && !sim.finished; i++) advance(STEP, true); world.update(sim.train.s, true); city.update(sim.train.s, 0, true); day = opennessAt(sim.train.s); return sim.toMarker; },
   /** Draws once now and returns the time in ms, including the GPU. */

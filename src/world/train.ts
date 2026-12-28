@@ -4,7 +4,7 @@ import { positionAt } from '../route/track';
 import { STATIONS, TRAIN } from '../route/yellowLine';
 import { contactHeightAt, GAUGE } from './layout';
 import { DECALS, decalSheet, LAMP_Y, LAMPS, nosePaint, noseShell, noseZ, ROOF as roof, SIDE_END, YELLOW, type XY } from './livery';
-import { DOOR_CENTRES, fillSaloon } from './passengers';
+import { DOOR_CENTRES } from '../sim/crowd';
 import { baked, surface } from './textures';
 
 export interface CoachPose { position: THREE.Vector3; quaternion: THREE.Quaternion }
@@ -742,7 +742,6 @@ export class TrainModel {
   private readonly wipers: Instances;
   /** Where the wipers are: 0 at rest, 1 at the far side of the glass. */
   wipe = 0;
-  private readonly passengers: THREE.Object3D[] = [];
   private readonly poses: CoachPose[] = Array.from({ length: TRAIN.coaches }, () => ({
     position: new THREE.Vector3(), quaternion: new THREE.Quaternion(),
   }));
@@ -794,10 +793,12 @@ export class TrainModel {
     this.tailLights = new Instances(group, 'Tail lights', shared.tailLight, 1);
     if (coach.saloon) {
       this.saloons = new Instances(group, 'Saloon fit-out', coach.saloon, count);
-      for (let i = 0; i < count; i++) this.passengers.push(fillSaloon(group, 7523 + 983 * i));
     }
     this.update(0, this.doorState, true);
   }
+
+  /** Where a coach is and how it is turned, for whoever rides in it. */
+  coach(i: number): Readonly<CoachPose> { return this.poses[i]; }
 
   update(front: number, doors: { position: number; side: 'left' | 'right' }, lights: boolean): void {
     this.front = front;
@@ -816,12 +817,6 @@ export class TrainModel {
 
     for (let i = 0; i < this.poses.length; i++) {
       const pose = this.span(front, i * PITCH, (i + 1) * PITCH, this.poses[i]);
-      const people = this.passengers[i];
-      if (people) {
-        people.visible = i >= first;
-        people.position.copy(pose.position);
-        people.quaternion.copy(pose.quaternion);
-      }
       if (i < first) continue;
 
       const base = this.matrix.compose(pose.position, pose.quaternion, one);

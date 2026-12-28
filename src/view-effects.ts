@@ -36,6 +36,8 @@ export class Pipeline {
   /** The richer look, used instead of the plain one while `cinematic.on`. */
   readonly cinematic: Cinematic;
   private slow = 0;
+  /** True while frames are late even at the lowest sharpness. */
+  get strained() { return this.ratio <= 0.91 && this.slow > 0.05; }
   private last = 0;
   /** Draw the cab's lettering and screens on top, at the display's own resolution. */
   crisp = false;

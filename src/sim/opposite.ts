@@ -52,6 +52,8 @@ export interface OtherTrain {
   speed: number;
   /** Station it is standing at, or -1. */
   station: number;
+  /** Station it is running to or standing at, metres short of its stop there, and seconds until it leaves. */
+  next: number; away: number; left: number;
   doors: { position: number; side: Side };
   /** Metres from the player's front to its front: positive while still ahead, below -length once past. */
   gap: number;
@@ -108,10 +110,10 @@ export class OppositeTraffic {
     const leftAt = i === LAST ? this.leaves(k, LAST) - 90 : this.leaves(k, i + 1);
     const T = i >= 0 ? this.leaves(k, i) - dwell[i] - leftAt : runTime(RUN_OUT);
     const p = progress(from - to, T, t - leftAt);
-    out.id = k; out.front = from - p.x; out.speed = p.v; out.station = -1; out.doors.position = 0;
+    out.id = k; out.front = from - p.x; out.speed = p.v; out.station = -1; out.doors.position = 0; out.next = i; out.away = from - to - p.x; out.left = 0;
     if (i >= 0 && t - leftAt >= T) {
       const stood = t - leftAt - T, left = this.leaves(k, i) - t;
-      out.station = i; out.doors.side = doorSide(i);
+      out.station = i; out.away = 0; out.left = left; out.doors.side = doorSide(i);
       out.doors.position = Math.max(0, Math.min(1, (stood - 1) / 2.6, (left - 1.2) / 2.6));
     }
     return out;
@@ -142,7 +144,7 @@ export class OppositeTraffic {
     this.extend(t);
     let n = 0;
     for (let k = this.first; k < this.departures.length; k++) {
-      const slot = (this.near[n] ??= { id: 0, front: 0, speed: 0, station: -1, doors: { position: 0, side: 'left' }, gap: 0, light: 1 });
+      const slot = (this.near[n] ??= { id: 0, front: 0, speed: 0, station: -1, next: -1, away: 0, left: 0, doors: { position: 0, side: 'left' }, gap: 0, light: 1 });
       const o = this.at(k, t, slot);
       if (!o) continue;
       o.gap = o.front - player;

@@ -115,7 +115,7 @@ export class Cab {
     s.add(F.wall, box(0.43, 1.8, 0.26, 0.05), [1.318, 2.65, 0.422], 0, -0.72); s.add(F.wall, box(0.43, 0.5, 0.26, 0.05), [-1.455, 1.9, 0.52], -0.1, 0.74);
     s.add(F.panel, box(0.3, 0.2, 0.012, 0.006), [1.212, 2.84, 0.552], 0.05, -0.72);
     for (let i = 0; i < 7; i++) s.add(F.rubber, box(0.16, 0.006, 0.004), [1.207, 2.79 + i * 0.016, 0.559], 0.05, -0.72);
-    this.push(upper, -0.098, 0.064, 'emergency', 'Emergency brake (Space)', '#d3201a', { mushroom: true, r: 0.024 });
+    this.push(upper, -0.098, 0.064, 'emergency', 'Emergency brake (Delete)', '#d3201a', { mushroom: true, r: 0.024 });
     s.add(F.steel, new THREE.TorusGeometry(0.047, 0.004, 10, 36, Math.PI * 1.45), [-0.098, 0.064, 0.014], 0, 0, -2.3, upper);
     upper.text('EMERGENCY', -0.098, 0.002, 0.0148);
     this.push(upper, 0.094, 0.064, 'horn', 'Horn: hold to sound (H)', '#f0b91d', { mushroom: true, r: 0.022 });

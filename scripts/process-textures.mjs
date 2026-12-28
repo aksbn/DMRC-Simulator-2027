@@ -1,6 +1,6 @@
 // Turns the ChatGPT originals in assets/source into game-ready files in public/.
 // Usage: node scripts/process-textures.mjs [name ...]   (no names = everything)
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import sharp from 'sharp';
 
@@ -112,23 +112,3 @@ for (const f of existsSync(`${SRC}/outdoors`) ? readdirSync(`${SRC}/outdoors`).f
   await img.resize({ width: n.startsWith('tree') ? 640 : 2048, withoutEnlargement: true }).webp({ quality: 86, alphaQuality: 95 }).toFile(`${OUT}/${n}.webp`);
 }
 if (wanted('menu') && existsSync(`${SRC}/concepts/menu.png`)) await sharp(`${SRC}/concepts/menu.png`).webp({ quality: 84 }).toFile(`${OUT}/menu.webp`);
-
-// Passengers share one sheet so a whole crowd draws in one call.
-const pdir = `${SRC}/passengers`;
-if (wanted('passengers') && existsSync(pdir)) {
-  const files = readdirSync(pdir).filter((f) => f.endsWith('.png')).sort();
-  const CW = 448, CH = 1024, COLS = 4, rows = Math.ceil(files.length / COLS), cells = [], parts = [];
-  for (const [i, f] of files.entries()) {
-    const img = await (await trimmed(join(pdir, f))).resize({ width: CW - 16, height: CH - 16, fit: 'inside' }).png().toBuffer({ resolveWithObject: true });
-    const col = i % COLS, row = Math.floor(i / COLS), { width: w, height: h } = img.info;
-    const left = col * CW + Math.round((CW - w) / 2), top = row * CH + CH - 8 - h;
-    parts.push({ input: img.data, left, top });
-    cells.push({ u: left / (COLS * CW), v: 1 - (top + h) / (rows * CH), w: w / (COLS * CW), h: h / (rows * CH), aspect: w / h });
-  }
-  if (files.length) {
-    await sharp({ create: { width: COLS * CW, height: rows * CH, channels: 4, background: { r: 60, g: 55, b: 50, alpha: 0 } } })
-      .composite(parts).webp({ quality: 86, alphaQuality: 95 }).toFile(`${OUT}/passengers.webp`);
-    writeFileSync('src/world/passengers.json', JSON.stringify({ cells }));
-    console.log('passengers', files.length);
-  }
-}

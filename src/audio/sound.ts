@@ -4,6 +4,7 @@ import type { OtherEvent, OtherTrain } from '../sim/opposite';
 import type { Sim, SimEvent } from '../sim/sim';
 import { opennessAt, stationAt, VIADUCT } from '../world/layout';
 import { afterLeaving, arriving, destination, standClear, stationName, type Line, type Spoken } from './announcements';
+import { BEEP, beeps, bursts, BUZZER } from './door-buzzer';
 import { motorTones, RIPPLE, rippled, STANDING } from './motor';
 
 export type Listener = 'cab' | 'saloon' | 'outside';
@@ -51,6 +52,8 @@ export class Sound {
   private talk: Promise<void> = Promise.resolve();
   private turn = Math.floor(Math.random() * 13);
   private speaking?: AudioBufferSourceNode;
+  /** The door buzzer now sounding, if any. */
+  private buzz?: { gain: GainNode; stop: () => void };
   private speechId = 0;
   private lastWarn = 0;
   private lastPier = 0;
@@ -196,6 +199,19 @@ export class Sound {
   /** Platform guard's whistle: three notes at once, one long and one short. */
   private whistle(at: number) { for (const [t, len] of [[0, 1.9], [2.6, 0.9]]) for (const [f, v] of [[2859, 0.6], [3199, 1], [3557, 0.5]]) { this.tone(f, at + t, len, 0.02 * v, 'sine', this.steel); this.tone(f * 1.002, at + t, len * 0.9, 0.012 * v, 'sine', this.steel); } }
 
+  /** The warning over the doors, heard the whole time they move. Starting it again cuts off the last. */
+  private buzzer(opening: boolean) {
+    this.hush(); const c = this.ctx!, t = c.currentTime + 0.02, out = c.createGain(), parts: OscillatorNode[] = [], last = opening ? Math.max(...bursts(true), beeps()[BEEP.count - 1] + BEEP.on) : Math.max(...bursts(false)); out.gain.value = 1;
+    // Mostly through the open saloon, a little through the walls and round the station.
+    const near = c.createGain(), round = c.createGain(); near.gain.value = 0.75; round.gain.value = 0.45; out.connect(near).connect(this.bed); out.connect(round).connect(this.outside);
+    const gate = (starts: number[], on: number, level: number) => { const g = c.createGain(); g.gain.value = 0; for (const s of starts) { g.gain.setValueAtTime(0, t + s); g.gain.linearRampToValueAtTime(level, t + s + 0.006); g.gain.setValueAtTime(level, t + s + on - 0.008); g.gain.linearRampToValueAtTime(0, t + s + on); } g.connect(out); return g; };
+    const note = (f: number, level: number, to: GainNode) => { const o = c.createOscillator(), g = c.createGain(); o.frequency.value = f; g.gain.value = level; o.connect(g).connect(to); o.start(t); o.stop(t + last + 1); parts.push(o); };
+    const horn = gate(bursts(opening), BUZZER.on, 0.13); note(BUZZER.hz, 1, horn); for (const [k, level] of BUZZER.overtones) note(BUZZER.hz * k, level, horn);
+    if (opening) { const g = gate(beeps(), BEEP.on, 0.02); for (const [f, level] of BEEP.notes) note(f, level, g); }
+    this.buzz = { gain: out, stop: () => { for (const o of parts) o.stop(); } };
+  }
+  private hush() { if (!this.buzz) return; this.to(this.buzz.gain.gain, 0, 0.01); const { stop } = this.buzz; setTimeout(stop, 80); this.buzz = undefined; }
+
   /** Compressed air as the parking brake goes on or off. */
   airRelease() { if (this.ctx) { this.vent(0, 0.9, 0.34); this.tone(120, 0, 0.08, 0.14, 'triangle'); } }
   /** Squelch and tones around a call to the control centre. */
@@ -308,16 +324,15 @@ export class Sound {
     this.to(this.bed.gain, 1, 0.6);
   }
 
-  silence() { this.speechId++; try { this.speaking?.stop(); } catch { /* already finished */ } if (this.ctx) this.to(this.bed.gain, 1, 0.1); }
+  silence() { this.speechId++; if (this.ctx) this.hush(); try { this.speaking?.stop(); } catch { /* already finished */ } if (this.ctx) this.to(this.bed.gain, 1, 0.1); }
 
   event(e: SimEvent, sim: Sim) {
     if (!this.ctx) return;
     switch (e.type) {
       case 'doors-opening':
-        [0, 0.32].forEach((t) => this.tone(1175, t, 0.28, 0.14)); this.hiss(0.35, 0.6, 1700, 0.5); this.hiss(0.5, 2.3, 330, 0.32); this.hiss(2.75, 0.14, 210, 0.9, 1.2); this.say([{ delay: 5, lines: stationName(e.station) }], true); break;
+        this.hiss(0, 0.22, 130, 1.3, 1.1); this.hiss(0.05, 0.5, 1700, 0.3); this.buzzer(true); this.hiss(0.2, 2.6, 330, 0.32); this.hiss(2.75, 0.14, 210, 0.9, 1.2); this.say([{ delay: 5, lines: stationName(e.station) }], true); break;
       case 'doors-closing':
-        for (let i = 0; i < 6; i++) this.tone(1480, i * 0.24, 0.13, 0.13, 'triangle');
-        this.hiss(0.5, 2.2, 330, 0.32); this.hiss(2.72, 0.16, 190, 1.2, 1.2); this.hiss(2.9, 0.4, 2100, 0.2); if (Math.random() < 0.45) this.whistle(1.2); break;
+        this.buzzer(false); this.hiss(0.1, 2.6, 330, 0.32); this.hiss(2.72, 0.16, 190, 1.2, 1.2); this.hiss(2.9, 0.4, 2100, 0.2); if (Math.random() < 0.45) this.whistle(1.2); break;
       case 'clear-to-depart': this.say([{ delay: 0, lines: standClear() }]); break;
       case 'door-refused': this.tone(220, 0, 0.18, 0.16, 'square'); this.tone(185, 0.2, 0.26, 0.16, 'square'); break;
       case 'intervention': this.vent(0, 1.3, 0.5); break;

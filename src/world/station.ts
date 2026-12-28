@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { STATIONS } from '../route/yellowLine';
 import { PLATFORM, stationSpan, TUNNEL } from './layout';
+import { platformPlan, UP_STAIR } from './platform-plan';
 import { MAT } from './materials';
 import { sweep, trackToWorld, trackYaw, type ProfilePoint } from './sweep';
 import { bakedFixed as baked, surface, texture } from './textures';
@@ -244,10 +245,7 @@ const WALL_NAME_CASE = template(frame(3.38, 0.845, 0.042));
 const WALL_NAME_FACE = template(new THREE.PlaneGeometry(3.38, 0.845));
 
 // The cutout follows the track. Leave clearance around the straight stair assembly.
-const ACCESS_HALF_LENGTH = 8.2;
-const ACCESS_HALF_WIDTH = 1.9;
-const ACCESS_STEPS = 30;
-const ACCESS_RISE = 0.17;
+const { halfLength: ACCESS_HALF_LENGTH, halfWidth: ACCESS_HALF_WIDTH, steps: ACCESS_STEPS, rise: ACCESS_RISE } = UP_STAIR;
 const LANDING_HEIGHT = H + ACCESS_STEPS * ACCESS_RISE;
 
 function accessBlock(meshes: StationMeshes, at: Placement) {
@@ -257,9 +255,9 @@ function accessBlock(meshes: StationMeshes, at: Placement) {
   const cladding: THREE.BufferGeometry[] = [];
   const rails: THREE.BufferGeometry[] = [];
   const glass: THREE.BufferGeometry[] = [];
-  const treads = ACCESS_STEPS, rise = ACCESS_RISE, run = 0.36;
-  const start = 5.9, upper = treads * rise, end = start - treads * run;
-  const stairX = -0.80, stairWidth = 1.48, escalatorX = 0.78, escalatorWidth = 1.02;
+  const treads = ACCESS_STEPS, rise = ACCESS_RISE, run = UP_STAIR.run;
+  const start = UP_STAIR.foot, upper = treads * rise, end = start - treads * run;
+  const { x: stairX, width: stairWidth } = UP_STAIR.stairs, { x: escalatorX, width: escalatorWidth } = UP_STAIR.escalator;
 
   for (let i = 0; i < treads; i++) {
     const z = start - (i + 0.5) * run;
@@ -470,12 +468,12 @@ export function buildStation(index: number): THREE.Group {
     flat(row - 0.066, row + 0.066, C - 0.052, M.lamp, false);
   }
 
-  const columns = stationsAlong(8, 12).filter((c) => outsideAccess(c, 1.0)).map((c) => at(c, mid, H));
+  const plan = platformPlan(index), columns = plan.columns.map((c) => at(c, mid, H));
   meshes.repeat(M.steel, COLUMN.shaft, columns);
   meshes.repeat(M.plinth, COLUMN.base, columns);
   meshes.repeat(M.trim, COLUMN.rings, columns);
   meshes.repeat(style.accent, COLUMN.band, columns);
-  const furniture = stationsAlong(14, 24).filter((c) => outsideAccess(c, 2.1));
+  const furniture = plan.benches;
   const benches = furniture.flatMap((c) => {
     const points = [at(c, mid + 0.32, H, (island ? hand() : -hand()) * Math.PI / 2)];
     if (island) points.push(at(c, mid - 0.32, H, -hand() * Math.PI / 2));

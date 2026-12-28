@@ -38,13 +38,16 @@ export class Oncoming {
 
   constructor() {
     for (let i = 0; i < 2; i++) {
-      const model = new TrainModel({ interior: false, northbound: true, along: northbound }); model.setView('outside'); model.group.visible = false;
+      const model = new TrainModel({ interior: true, northbound: true, along: northbound }); model.setView('outside'); model.group.visible = false;
       const lamps = [0, 1].map(() => new THREE.Sprite(new THREE.SpriteMaterial({ map: glareTexture(), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false, toneMapped: false, color: new THREE.Color(1.9, 1.8, 1.6) })));
       this.group.add(model.group, ...lamps);
       this.units.push({ model, lamps, id: -1 });
     }
     this.group.add(this.beam, this.beam.target);
   }
+
+  /** The model drawn for a train, if it is close enough to have one. */
+  model(id: number) { return this.units.find((u) => u.id === id)?.model; }
 
   update(near: OtherTrain[], player: number, eye: THREE.Vector3, sky: Conditions, dt = 0) {
     this.time += dt;

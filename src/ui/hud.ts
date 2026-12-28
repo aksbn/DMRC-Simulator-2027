@@ -7,7 +7,7 @@ import { timetable } from '../sim/autopilot';
 import { hint } from './hints';
 
 const KEY_HELP: [title: string, keys: [string, string][]][] = [
-  ['Driving', [['W / S', 'Lever towards power / brake'], ['X', 'Lever to neutral'], ['Space', 'Emergency brake'], ['R', 'Reset emergency brake'], ['J', 'Parking brake (when stopped)'], ['F', 'Reverser (when stopped)'], ['O', 'Driving mode: RM, CM, ATO'], ['G', 'ATO start'], ['B', 'Answer the vigilance alarm'], ['K', 'Master key']]],
+  ['Driving', [['W / S', 'Lever towards power / brake'], ['Space', 'Lever to neutral (also X)'], ['Delete', 'Emergency brake (Backspace)'], ['R', 'Reset emergency brake'], ['J', 'Parking brake (when stopped)'], ['F', 'Reverser (when stopped)'], ['O', 'Driving mode: RM, CM, ATO'], ['G', 'ATO start'], ['B', 'Answer the vigilance alarm'], ['K', 'Master key']]],
   ['Doors and calls', [['E / Q', 'Open right / left doors'], ['C', 'Close doors'], ['Y', 'Door closing announcement'], ['U', 'Call the control centre'], ['H', 'Horn']]],
   ['Lights and view', [['L', 'Headlight: off, dim, bright'], ['D', 'Dip or flash the headlight'], ['Z', 'Flasher light'], [', / .', 'Cab light / console light'], ['I', 'Wiper'], ['[', 'Morning, sunset or night'], [']', 'Clear, fog, rain or changing'], ['\\', 'Graphics: Standard or Cinematic'], ['V or 1–4', 'Cabin, outside, front or back camera'], ['Scroll', 'Zoom, or lean in to read the desk'], ['N', 'Live map: small, full, off'], ['M', 'Sound'], ['T', 'Hints'], ['P', 'Autopilot'], ['Esc', 'Pause']]],
 ];
@@ -61,7 +61,7 @@ export class Hud {
       <p class="trip-note"></p>
       <div class="row"><button class="primary" data-do="drive">Start driving</button><button data-do="watch">Watch the autopilot</button></div>
       <details><summary>Controls</summary>${this.help()}</details>
-      <p class="note">Unofficial fan project, not connected with DMRC. Track and city layout © OpenStreetMap contributors (ODbL). Artwork made with ChatGPT. Materials and props: ambientCG and Poly Haven (CC0).</p>`,
+      <p class="note">Unofficial fan project, not connected with DMRC. Track and city layout © OpenStreetMap contributors (ODbL). Artwork made with ChatGPT. Materials and props: ambientCG and Poly Haven (CC0). People and movements: Microsoft Rocketbox (MIT), restyled.</p>`,
     { drive: () => begin(trip.from, trip.to, false, trip.time, trip.weather), watch: () => begin(trip.from, trip.to, true, trip.time, trip.weather) }, true);
     const from = this.sheet.querySelector<HTMLSelectElement>('[data-trip=from]')!, to = this.sheet.querySelector<HTMLSelectElement>('[data-trip=to]')!, note = this.sheet.querySelector('.trip-note')!;
     const time = this.sheet.querySelector<HTMLSelectElement>('[data-trip=time]')!, weather = this.sheet.querySelector<HTMLSelectElement>('[data-trip=weather]')!;

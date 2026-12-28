@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { STATIONS, type Station } from '../route/yellowLine';
 import { daylit } from './daylight';
 import { otherTrackAt, PLATFORM, stationSpan, VIADUCT } from './layout';
+import { DOWN_STAIR } from './platform-plan';
 import { trackToWorld, trackYaw } from './sweep';
 import { sunBeams } from './sunbeams';
 import { surface } from './textures';
@@ -13,12 +14,9 @@ import {
 const { height: H, edge: E, sideWidth, islandWidth } = PLATFORM;
 const EAVE = 5.76, CROWN = 8.14;
 const PARAPET = H + 0.99;
-const STAIR_HALF = 1.04;
-const STAIR_TREADS = 39, STAIR_RISE = 0.168, STAIR_RUN = 0.285;
-const STAIR_LENGTH = STAIR_TREADS * STAIR_RUN;
+const { half: STAIR_HALF, treads: STAIR_TREADS, rise: STAIR_RISE, run: STAIR_RUN, length: STAIR_LENGTH, accessHalf: ACCESS_HALF } = DOWN_STAIR;
 const CONCOURSE = H - STAIR_TREADS * STAIR_RISE;
 const STAIR_HEADROOM = 2.45;
-const ACCESS_HALF = STAIR_LENGTH / 2 + 1.1;
 const STEEL = 0.52;
 
 const granite = surface('platform-granite');
@@ -203,8 +201,8 @@ export function buildElevatedStation(index: number): THREE.Group {
   const outerRight = island ? openRightAt(s.chainage) : other + E + sideWidth;
   const platforms: Platform[] = island
     ? [{ left: E, right: E + islandWidth, edges: [{ r: E, inward: 1 }, { r: E + islandWidth, inward: -1 }], stairs: mid }]
-    : [{ left: outerLeft, right: -E, edges: [{ r: -E, inward: -1 }], stairs: outerLeft + 1.55 },
-      { left: other + E, right: outerRight, edges: [{ r: other + E, inward: 1 }], stairs: outerRight - 1.55 }];
+    : [{ left: outerLeft, right: -E, edges: [{ r: -E, inward: -1 }], stairs: outerLeft + DOWN_STAIR.inset },
+      { left: other + E, right: outerRight, edges: [{ r: other + E, inward: 1 }], stairs: outerRight - DOWN_STAIR.inset }];
 
   const accessAt = (Math.floor(((from + to) / 2) / VIADUCT.pierSpacing) + 0.5) * VIADUCT.pierSpacing;
   const accessFrom = accessAt - ACCESS_HALF, accessTo = accessAt + ACCESS_HALF;
@@ -488,7 +486,7 @@ function signs(meshes: OpenMeshes, index: number, from: number, to: number, plat
 }
 
 function concourse(meshes: OpenMeshes, center: number, platforms: Platform[], left: number, right: number, accent: THREE.Material) {
-  const from = center - 33, to = center + 33;
+  const from = center - DOWN_STAIR.hallHalf, to = center + DOWN_STAIR.hallHalf;
   const top = VIADUCT.slab - 0.25;
   const low = CONCOURSE - 0.29;
   const glazedTop = -1.55, glazedBase = -4.24;
@@ -516,6 +514,12 @@ function concourse(meshes: OpenMeshes, center: number, platforms: Platform[], le
       glazedBase, glazedTop, yaw, 0.63);
   }
   const openings = platforms.map((p) => p.stairs).sort((a, b) => a - b);
+  // A closed lobby at the far end, with a doorway in line with each stair: the way out to the street.
+  const lobby = from + DOWN_STAIR.lobby, door = 1.05, head = CONCOURSE + 2.5; let side = l;
+  const panel = (a: number, b: number, lo: number, hi: number, material: THREE.Material, c = lobby, light = 0.5) => sectionFace(meshes, material, c, (a + b) / 2, b - a, lo, hi, Math.PI, light);
+  for (const o of openings) { panel(side, o - door, CONCOURSE, top, M.wall); panel(o - door, o + door, head, top, M.wall); panel(o - door - 0.12, o + door + 0.12, head, head + 0.42, accent, lobby + 0.02); side = o + door; }
+  panel(side, r, CONCOURSE, top, M.wall); panel(l, r, CONCOURSE, top, M.recess, from + 0.05, 0.3);
+  for (const [x, d] of [[l, -1], [r, 1]]) for (const k of [-1, 1]) meshes.profile(extent(from, lobby), d * k < 0 ? [[x + k * d * 0.02, low], [x + k * d * 0.02, top]] : [[x + k * d * 0.02, top], [x + k * d * 0.02, low]], k > 0 ? M.trim : M.recess, () => 0.4, [2.4, 2.4]);
   const stairEnd = center + STAIR_LENGTH / 2;
   const stairRoofStart = center - STAIR_LENGTH / 2 + (STAIR_HEADROOM + top - CONCOURSE) / (STAIR_RISE / STAIR_RUN);
   const ceilingRows = extent(stairRoofStart, stairEnd);

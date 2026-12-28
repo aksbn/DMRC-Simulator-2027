@@ -35,7 +35,7 @@ export function hint(sim: Sim, notch: number, sys: CabSystems, sky = { rain: 0, 
   if (target && target.speed > 0 && target.speed * 3.6 < v) return `Slow to ${Math.round(target.speed * 3.6)} km/h within ${Math.round(target.distance)} m.`;
   if (sim.heldByTraffic) return 'Train ahead. Keep below the permitted speed.';
   const p = sim.atp.view.permitted * 3.6;
-  if (notch > 0 && v > p - 6) return 'Close to the permitted speed. Go to neutral and coast (X).';
+  if (notch > 0 && v > p - 6) return 'Close to the permitted speed. Go to neutral and coast (Space).';
   if (notch < 0 && v < p - 12) return 'Release the brake to keep time.';
   return '';
 }

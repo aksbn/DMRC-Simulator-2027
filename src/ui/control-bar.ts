@@ -8,7 +8,7 @@ const GROUPS: { name: string; items: Spec[] }[] = [
   { name: 'Doors', items: [{ action: 'doors-left', label: 'Left', key: 'Q', tone: 'go' }, { action: 'doors-right', label: 'Right', key: 'E', tone: 'go' }, { action: 'doors-close', label: 'Close', key: 'C', tone: 'warn' }] },
   { name: 'Drive', items: [{ action: 'parking', label: 'Parking', key: 'J', tone: 'danger' }, { action: 'mode', label: 'Mode', key: 'O' }, { action: 'ato', label: 'ATO start', key: 'G', tone: 'go' }] },
   { name: 'Signals', items: [{ action: 'horn', label: 'Horn', key: 'H' }, { action: 'dim', label: 'Flash', key: 'D' }, { action: 'lights', label: 'Headlight', key: 'L' }, { action: 'wiper', label: 'Wiper', key: 'I' }] },
-  { name: 'Safety', items: [{ action: 'vigilance', label: 'Alert', key: 'B', tone: 'warn' }, { action: 'reset', label: 'Reset', key: 'R', tone: 'warn' }, { action: 'emergency', label: 'Emergency', key: 'Space', tone: 'danger' }] },
+  { name: 'Safety', items: [{ action: 'vigilance', label: 'Alert', key: 'B', tone: 'warn' }, { action: 'reset', label: 'Reset', key: 'R', tone: 'warn' }, { action: 'emergency', label: 'Emergency', key: 'Delete', tone: 'danger' }] },
 ];
 
 /** The cab's main controls in a bar, for every view from which the desk cannot be seen. */
@@ -38,7 +38,7 @@ export class ControlBar {
       for (const { action, label, key, tone } of items) {
         const b = document.createElement('button'); b.type = 'button'; b.dataset.tone = tone ?? ''; b.innerHTML = `<span>${label}</span><kbd>${key}</kbd>`;
         if (action === 'horn') { b.onpointerdown = () => act('horn'); b.onpointerup = b.onpointerleave = b.onpointercancel = release; } else b.onclick = () => act(action);
-        // Leave the keyboard with the train: Space must be the emergency brake, not a repeat of the last button.
+        // Leave the keyboard with the train: Space must put the lever in neutral, not a repeat of the last button.
         b.addEventListener('pointerup', () => b.blur());
         this.buttons.set(action, b); g.append(b);
       }

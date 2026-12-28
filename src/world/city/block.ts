@@ -3,8 +3,9 @@ import layout from '../../route/city.json';
 import { elevationAt } from '../../route/track';
 import { stationAt } from '../layout';
 import { build, distant, inside, Walls, type House, type Point, type Put } from './buildings';
-import { emptyFrame, frameAt, hash, KERB_Y, LANE, MEDIAN, MEDIAN_HALF, PAINT_Y, QUAY, random, ROAD_HALF, ROAD_Y, TROUGH_LEFT, TROUGH_RIGHT, WALK, type Block } from './frames';
+import { emptyFrame, frameAt, hash, KERB_Y, LANE, MEDIAN, MEDIAN_HALF, PAINT_Y, QUAY, random, ROAD_HALF, ROAD_Y, TROUGH_LEFT, TROUGH_RIGHT, WALK, type Block, type Span } from './frames';
 import { Ground, KIND, roadShade, type Kind } from './ground';
+import { crossingsIn, onTrack, shelters, signalsIn } from './streets';
 import { SPECIES, TREE_HEIGHT } from './trees';
 
 type Mapped = Partial<Record<'b' | 'i' | 'r' | 'j' | 'g' | 'f' | 's' | 'w' | 'h' | 'm' | 't', number[][]>>;
@@ -46,7 +47,7 @@ export class StreetBlock {
     for (const [key, kind] of [['h', KIND.lived], ['m', KIND.lived], ['s', KIND.scrub], ['g', KIND.park], ['f', KIND.forest]] as const) for (const f of here[key] ?? []) this.ground.shape(points(f, 0), 0.004, kind, key === 'h' || key === 'm' ? 3 : 5);
     for (const f of here.w ?? []) this.water.shape(points(f, 0), 0.006, KIND.waste, 7);
     for (const f of here.r ?? []) { const p = points(f, 1), w = f[0] / 10; this.ground.lane(p, w + 2.6, 0.012, KIND.walk, 8); this.ground.lane(p, w, 0.018, KIND.lane, 12); this.kerbside(p, w); }
-    if (road) this.road(Math.max(from, road.from), Math.min(to, road.to));
+    if (road) this.road(Math.max(from, road.from), Math.min(to, road.to), road);
     for (const ramp of ramps) this.ramp(Math.max(from, ramp.from), Math.min(to, ramp.to));
     this.buildings(here); this.greenery(here); this.backdrop();
     for (const [k, { m, c }] of this.lists) this.batches.set(k, { matrices: new Float32Array(m), colours: new Float32Array(c), count: c.length / 3 });
@@ -77,7 +78,7 @@ export class StreetBlock {
     return r;
   }
 
-  private road(from: number, to: number) {
+  private road(from: number, to: number, road: Span) {
     if (to <= from) return;
     const g = this.ground, paint = (a: number, b: number, r: number, w: number, kind: Kind = KIND.paint) => g.strip(a, b, [[r - w / 2, PAINT_Y], [r + w / 2, PAINT_Y]], kind, 22, roadShade);
     /** Kerbstones painted in turn black and white. */
@@ -92,14 +93,15 @@ export class StreetBlock {
       const gaps = this.openings.filter((o) => o.side === side && o.at + o.half > from && o.at - o.half < to).sort((a, b) => a.at - b.at); let walk = from;
       const lay = (a: number, b: number) => { if (b - a < 0.3) return; g.strip(a, b, side < 0 ? [[outside, 0.008], [outside, KERB_Y], [edge - 0.18, KERB_Y]] : [[edge + 0.18, KERB_Y], [outside, KERB_Y], [outside, 0.008]], KIND.walk, 18); kerb(a, b, edge, side); };
       for (const o of gaps) { lay(walk, Math.min(to, o.at - o.half)); walk = Math.max(walk, o.at + o.half); } lay(walk, to);
-      for (const o of gaps) if (o.half > 5.4 && o.at > from + 6 && o.at < to - 8 && stationAt(o.at) < 0) { const c = o.at + o.half + 1; for (let r = MEDIAN_HALF + 0.8; r < ROAD_HALF - 0.6; r += 1) paint(c, c + 3.2, MEDIAN + side * r, 0.5); g.strip(c - 1.1, c - 0.7, [[Math.min(inner, edge) + 0.3, PAINT_Y], [Math.max(inner, edge) - 0.3, PAINT_Y]], KIND.paint, 22, roadShade); }
+      for (const { stripes, line } of crossingsIn(from, to, side)) { const a = Math.max(from, stripes), b = Math.min(to, stripes + 3.2); if (b > a) for (let r = MEDIAN_HALF + 0.8; r < ROAD_HALF - 0.6; r += 1) paint(a, b, MEDIAN + side * r, 0.5); if (line > from && line + 0.4 < to) g.strip(line, line + 0.4, [[Math.min(inner, edge) + 0.3, PAINT_Y], [Math.max(inner, edge) - 0.3, PAINT_Y]], KIND.paint, 22, roadShade); }
+      for (const s of signalsIn(from, to, side)) this.at('signal', s.way * s.stop + s.way * 1.2, edge + side * 0.5, KERB_Y, side < 0 ? 0 : Math.PI);
 
       const clear = (c: number, spare = 1.5) => c > from + 1 && c < to - 1 && !this.opening(c, side, spare);
       for (let c = Math.ceil(from / 36) * 36; c < to; c += 36) if (clear(c)) { const { x, z } = this.at('lamp', c, edge + side * 0.65, KERB_Y, side > 0 ? Math.PI : 0); const s = this.frame; this.lamps.push({ x: x + s.cos * side * 1.55, z: z - s.sin * side * 1.55 }); }
       const poles: (number | undefined)[] = []; for (let c = Math.ceil((from - 18) / 36) * 36 + 18; c < to + 36; c += 36) poles.push(!this.opening(c, side, 1.2) && stationAt(c) < 0 ? c : undefined);
       poles.forEach((c, i) => { if (c === undefined || c > to) return; const r = MEDIAN + side * (QUAY - 0.25); if (hash(Math.round(c) + side) < 0.12) this.at('transformer', c, r, KERB_Y, side > 0 ? Math.PI / 2 : -Math.PI / 2); else this.at('pole', c, r, KERB_Y);
         const next = poles[i + 1]; if (next === undefined) return; const a = this.spot(c, r), b = this.spot(next, r), L = Math.hypot(b[0] - a[0], b[1] - a[1]); this.add('cable', (a[0] + b[0]) / 2, 8.45, (a[1] + b[1]) / 2, Math.atan2(b[0] - a[0], b[1] - a[1]), 1, 0.75, L, WHITE); });
-      for (let c = Math.ceil((from - 52) / 360) * 360 + 52; c < to; c += 360) if (clear(c, 5) && stationAt(c) < 0) this.at('shelter', c, edge + side * 1.35, KERB_Y, side > 0 ? Math.PI : 0);
+      for (const c of shelters(road.from, road.to, side)) if (c > from && c <= to) this.at('shelter', c, edge + side * 1.35, KERB_Y, side > 0 ? Math.PI : 0);
       for (let c = Math.ceil((from - 90) / 420) * 420 + 90; c < to; c += 420) if (clear(c, 2) && stationAt(c) < 0) this.at('board', c, edge + side * 0.4, KERB_Y, side < 0 ? 0 : Math.PI);
       for (let c = from + 5; c < to - 3; c += 7) {
         const n = hash(Math.round(c * 3) + side * 71), s = side > 0 ? 0 : Math.PI; if (!clear(c, 3) || this.bare.some((p) => inside(p, ...this.spot(c, MEDIAN + side * (QUAY + 6))))) continue;
@@ -124,9 +126,9 @@ export class StreetBlock {
     for (let i = 1; i < p.length; i++) {
       const [ax, az] = p[i - 1], dx = p[i][0] - ax, dz = p[i][1] - az, L = Math.hypot(dx, dz); if (L < 1) continue; const ux = dx / L, uz = dz / L, yaw = Math.atan2(ux, uz);
       for (let d = 3 + hash(seed + i) * 3; d < L - 2; d += 6.2) {
-        const n = hash(seed + i * 53 + Math.round(d)), side = n < 0.5 ? 1 : -1, k = hash(seed + i * 17 + Math.round(d * 3)), off = side * (width / 2 - 0.75), x = ax + ux * d - uz * off, z = az + uz * d + ux * off, r = Math.abs(this.sideways(x, z) - MEDIAN); if (r < QUAY + 3 || r > 130) continue;
+        const n = hash(seed + i * 53 + Math.round(d)), side = n < 0.5 ? 1 : -1, k = hash(seed + i * 17 + Math.round(d * 3)), off = side * (width / 2 - 0.75), x = ax + ux * d - uz * off, z = az + uz * d + ux * off, r = Math.abs(this.sideways(x, z) - MEDIAN); if (r < QUAY + 3 || r > 130 || onTrack(x, z)) continue;
         const paint = PAINTWORK[Math.floor(hash(seed + i * 5 + Math.round(d)) * PAINTWORK.length)];
-        if (k < (this.quiet ? 0.12 : 0.34) && width > 4) this.add(k < 0.18 ? 'car' : k < 0.29 ? 'suv' : 'auto', x, 0.02, z, yaw + (side > 0 ? 0 : Math.PI), 1, 1, 1, paint);
+        if (k < (this.quiet ? 0.12 : 0.34) && width > 4) this.add(k < 0.11 ? 'hatch' : k < 0.18 ? 'saloon' : k < 0.27 ? 'suv' : k < 0.32 ? 'auto' : 'tempo', x, 0.02, z, yaw + (side > 0 ? 0 : Math.PI), 1, 1, 1, paint);
         else if (k < 0.5) for (let j = 0; j < 3; j++) this.add('scooter', x + ux * j, 0.02, z + uz * j, yaw + Math.PI / 2, 1, 1, 1, PAINTWORK[(Math.round(d) + j * 4) % PAINTWORK.length]);
         else if (k > 0.965) this.add('stall', x, 0.02, z, yaw + Math.PI / 2, 1, 1, 1, WHITE);
       }

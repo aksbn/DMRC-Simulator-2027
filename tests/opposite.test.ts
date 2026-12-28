@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { STATIONS, TRAIN } from '../src/route/yellowLine';
 import { HEADWAY, northStop, OppositeTraffic, type OtherTrain } from '../src/sim/opposite';
 
-const blank = (): OtherTrain => ({ id: 0, front: 0, speed: 0, station: -1, doors: { position: 0, side: 'left' }, gap: 0, light: 1 });
+const blank = (): OtherTrain => ({ id: 0, front: 0, speed: 0, next: -1, away: 0, left: 0, station: -1, doors: { position: 0, side: 'left' }, gap: 0, light: 1 });
 
 /** Times at which trains start from a station, watched from the platform. */
 function departuresAt(station: number, seed: number, from = 0, until = 7200, peak = 3600) {
