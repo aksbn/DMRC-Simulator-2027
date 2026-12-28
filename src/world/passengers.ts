@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { STATIONS, TRAIN } from '../route/yellowLine';
+import type { OtherTrain } from '../sim/opposite';
 import type { Sim } from '../sim/sim';
-import { PLATFORM, stationSpan } from './layout';
+import { PLATFORM, stationSpan, otherTrackAt } from './layout';
 import atlas from './passengers.json';
 import { trackToWorld } from './sweep';
 import { texture } from './textures';
@@ -162,11 +163,16 @@ class PlatformCrowd {
   elapsed = 0;
   departed = 0;
   started = false;
+  /** Train being boarded on the far side, so the next one starts afresh. */
+  service = -1;
+  /** For the far platform: distance between the tracks, measured towards our platform. */
+  private readonly across: number;
   private readonly sign: number;
   private readonly origin: number;
   private readonly path: Float32Array;
 
-  constructor(index: number) {
+  /** `far` is the platform for the other track. It mirrors ours, so every position is worked out the same way. */
+  constructor(index: number, private readonly far = false) {
     const station = STATIONS[index];
     const { from, to } = platformSpans[index];
     const island = station.platform === 'island';
@@ -175,12 +181,13 @@ class PlatformCrowd {
     this.from = from;
     this.to = to;
     this.sign = station.doors === 'right' ? 1 : -1;
+    this.across = otherTrackAt(station) * (island ? 1 : -1);
 
     // Keep a waiting lane clear of the stair footprint and of the column plinths.
-    const random = seeded(913 + index * 9397);
+    const random = seeded(913 + index * 9397 + (far ? 40503 : 0));
     while (this.waiting.length < WAITING) {
       const c = interpolate(from + 5, to - 5, (random() + random()) / 2);
-      const r = WAIT_LANE + 0.15 + random() ** 1.8 * (width * 0.65 - 1.2);
+      const r = WAIT_LANE + 0.15 + random() ** 1.8 * (island ? 2.9 : width * 0.65 - 1.2);
       const nearColumn = Math.abs(r - column) < 0.9 && Math.abs(c - from - 8 - Math.round((c - from - 8) / 12) * 12) < 1;
       const nearStairs = Math.abs(c - (from + to) / 2) < 10 && r > column - 2.1;
       const nearBench = Math.abs(r - column) < 0.94 && Math.abs(c - from - 14 - Math.round((c - from - 14) / 24) * 24) < 1.8;
@@ -217,7 +224,8 @@ class PlatformCrowd {
     }
   }
 
-  place(c: number, r: number, out: THREE.Vector3) {
+  place(c: number, lateral: number, out: THREE.Vector3) {
+    const r = this.far ? this.across - lateral : lateral;
     const sample = THREE.MathUtils.clamp((c - this.origin) * 2, 0, this.path.length / 5 - 1.001);
     const row = Math.floor(sample), t = sample - row;
     const i = row * 5, j = i + 5;
@@ -225,6 +233,14 @@ class PlatformCrowd {
     out.x = interpolate(v[i] + r * v[i + 3], v[j] + r * v[j + 3], t);
     out.y = interpolate(v[i + 1], v[j + 1], t);
     out.z = interpolate(v[i + 2] + r * v[i + 4], v[j + 2] + r * v[j + 4], t);
+  }
+
+  /** Ready for the next train. Anyone who boarded close to the viewer stays gone rather than popping back. */
+  renew(service: number, eye: THREE.Vector3, point: THREE.Vector3) {
+    const gone = this.waiting.filter((p) => p.boarded && (this.place(p.chainage, p.right, point), eye.distanceToSquared(point) < 52 ** 2));
+    this.reset();
+    for (const p of gone) p.boarded = true;
+    this.service = service;
   }
 
   reset() {
@@ -238,14 +254,14 @@ class PlatformCrowd {
   }
 }
 
-const doorChainage = (front: number, door: number) => front
-  - (Math.floor(door / DOOR_CENTRES.length) + 0.5) * TRAIN.coachLength
-  - DOOR_CENTRES[door % DOOR_CENTRES.length];
+/** `way` is 1 for our southbound trains and -1 for northbound ones. */
+const doorChainage = (front: number, door: number, way: number) => front
+  - way * ((Math.floor(door / DOOR_CENTRES.length) + 0.5) * TRAIN.coachLength + DOOR_CENTRES[door % DOOR_CENTRES.length]);
 
-function nearestDoor(front: number, c: number) {
+function nearestDoor(front: number, c: number, way: number) {
   let nearest = front, distance = Infinity;
   for (let door = 0; door < TRAIN.coaches * DOOR_CENTRES.length; door++) {
-    const d = doorChainage(front, door);
+    const d = doorChainage(front, door, way);
     const gap = Math.abs(c - d);
     if (gap < distance) {
       distance = gap;
@@ -257,7 +273,8 @@ function nearestDoor(front: number, c: number) {
 
 export class Crowd {
   readonly group = new THREE.Group();
-  private readonly platforms: (PlatformCrowd | undefined)[] = new Array(STATIONS.length);
+  /** Two per station: ours, then the one for the other track. */
+  private readonly platforms: (PlatformCrowd | undefined)[] = new Array(2 * STATIONS.length);
   private readonly figures: Figures;
   private readonly point = new THREE.Vector3();
   private sim?: Sim;
@@ -269,34 +286,39 @@ export class Crowd {
       while (platformSpans[first].to + DRAW_DISTANCE < from - DRAW_DISTANCE) first++;
       mostVisible = Math.max(mostVisible, last - first + 1);
     });
-    this.figures = new Figures(this.group, mostVisible * (WAITING + ALIGHTING));
+    this.figures = new Figures(this.group, 2 * mostVisible * (WAITING + ALIGHTING));
   }
 
-  update(sim: Sim, eye: THREE.Vector3, dt: number): void {
+  update(sim: Sim, eye: THREE.Vector3, dt: number, others: readonly OtherTrain[] = []): void {
     if (sim !== this.sim) {
       for (const platform of this.platforms) platform?.reset();
       this.sim = sim;
     }
 
-    const front = sim.train.s;
+    const player = sim.train.s;
     let count = 0;
-    for (let i = 0; i < this.platforms.length; i++) {
+    for (let slot = 0; slot < this.platforms.length; slot++) {
+      const i = slot >> 1, far = slot % 2 === 1, way = far ? -1 : 1;
       const { from, to } = platformSpans[i], station = STATIONS[i];
-      let platform = this.platforms[i];
+      let platform = this.platforms[slot];
       if (!platform) {
-        if (front < from - BUILD_DISTANCE || front > to + BUILD_DISTANCE) continue;
-        platform = this.platforms[i] = new PlatformCrowd(i);
+        if (player < from - BUILD_DISTANCE || player > to + BUILD_DISTANCE) continue;
+        platform = this.platforms[slot] = new PlatformCrowd(i, far);
       }
-      const near = front >= from - DRAW_DISTANCE && front <= to + DRAW_DISTANCE;
-      const serving = sim.serving && sim.station === i && sim.doors.side === station.doors;
-      const open = serving && sim.doors.position > 0.14;
-      const passable = open && sim.doors.position > 0.64;
-      const departed = sim.station > i;
+      const near = player >= from - DRAW_DISTANCE && player <= to + DRAW_DISTANCE;
+      const other = far ? others.find((o) => o.station === i) : undefined;
+      if (other && other.id !== platform.service) platform.renew(other.id, eye, this.point);
+      const front = far ? other?.front ?? 0 : player;
+      const serving = far ? !!other : sim.serving && sim.station === i && sim.doors.side === station.doors;
+      const leaf = far ? other?.doors.position ?? 0 : sim.doors.position;
+      const open = serving && leaf > 0.14;
+      const passable = open && leaf > 0.64;
+      const departed = far ? !other : sim.station > i;
       if (departed && platform.started) platform.departed += dt;
 
       if (open && !platform.started) {
         platform.started = true;
-        for (const p of platform.waiting) p.target = nearestDoor(front, p.chainage);
+        for (const p of platform.waiting) p.target = nearestDoor(front, p.chainage, way);
       }
       if (open) platform.elapsed += dt;
       if (!near) {
@@ -341,7 +363,7 @@ export class Crowd {
       for (const p of platform.alighting) {
         if (p.progress < 0) {
           if (!passable || platform.elapsed < p.delay) continue;
-          p.start = doorChainage(front, p.door);
+          p.start = doorChainage(front, p.door, way);
           p.progress = 0;
         }
         const door = p.start;

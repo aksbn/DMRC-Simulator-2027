@@ -1,5 +1,5 @@
 import { LINE, STATIONS, type Station } from '../route/yellowLine';
-import { elevationAt } from '../route/track';
+import { elevationAt, TUNNEL_BELOW, VIADUCT_FROM } from '../route/track';
 
 /** Shared dimensions in metres. Tunnel and station sizes are ESTIMATES. */
 export const TUNNEL = { radius: 2.8, centre: 1.95, floor: -0.25, lampSpacing: 12, lampAngle: 0.92 };
@@ -36,3 +36,21 @@ export function stationAt(c: number): number {
 
 /** 0 deep in the tunnel, 1 in the open. */
 export const opennessAt = (c: number) => Math.max(0, Math.min(1, (elevationAt(c) + 7) / 2.5));
+
+/** Height of the contact wire above the rail: high in the open, low in the tunnels. */
+export const CONTACT = { open: 4.7, tunnel: 4.279, ease: 25 };
+/** Metres from the portal at which each ramp's wire has come down fully, found once. */
+const portals: { at: number; side: number }[] = [];
+for (let c = STATIONS[0].chainage, was = elevationAt(c) <= TUNNEL_BELOW; c < STATIONS[STATIONS.length - 1].chainage; c++) {
+  const now = elevationAt(c) <= TUNNEL_BELOW; if (now !== was) portals.push({ at: c, side: now ? -1 : 1 }); was = now;
+}
+export function contactHeightAt(c: number): number {
+  const e = elevationAt(c);
+  if (e <= TUNNEL_BELOW) return CONTACT.tunnel;
+  if (e >= VIADUCT_FROM) return CONTACT.open;
+  for (const { at, side } of portals) {
+    const d = (c - at) * side; if (d < 0 || d > CONTACT.ease * 4) continue;
+    const t = Math.min(1, d / CONTACT.ease); return CONTACT.tunnel + (CONTACT.open - CONTACT.tunnel) * t * t * (3 - 2 * t);
+  }
+  return CONTACT.open;
+}

@@ -1,7 +1,7 @@
-import { notchLabel } from '../controls';
 import { STATIONS } from '../route/yellowLine';
 import type { CabSystems } from '../sim/cab-systems';
 import type { Sim } from '../sim/sim';
+import type { TimeOfDay, WeatherChoice } from '../sim/weather';
 import { grade, type StopRecord, type StopScore } from '../sim/scoring';
 import { timetable } from '../sim/autopilot';
 import { hint } from './hints';
@@ -9,7 +9,7 @@ import { hint } from './hints';
 const KEY_HELP: [title: string, keys: [string, string][]][] = [
   ['Driving', [['W / S', 'Lever towards power / brake'], ['X', 'Lever to neutral'], ['Space', 'Emergency brake'], ['R', 'Reset emergency brake'], ['J', 'Parking brake (when stopped)'], ['F', 'Reverser (when stopped)'], ['O', 'Driving mode: RM, CM, ATO'], ['G', 'ATO start'], ['B', 'Answer the vigilance alarm'], ['K', 'Master key']]],
   ['Doors and calls', [['E / Q', 'Open right / left doors'], ['C', 'Close doors'], ['Y', 'Door closing announcement'], ['U', 'Call the control centre'], ['H', 'Horn']]],
-  ['Lights and view', [['L', 'Headlight: off, dim, bright'], ['Z', 'Flasher light'], [', / .', 'Cab light / console light'], ['I', 'Wiper'], ['V or 1–5', 'Change view'], ['N', 'Live map'], ['M', 'Sound'], ['T', 'Hints'], ['P', 'Autopilot'], ['Esc', 'Pause']]],
+  ['Lights and view', [['L', 'Headlight: off, dim, bright'], ['D', 'Dip or flash the headlight'], ['Z', 'Flasher light'], [', / .', 'Cab light / console light'], ['I', 'Wiper'], ['[', 'Morning, sunset or night'], [']', 'Clear, fog, rain or changing'], ['\\', 'Graphics: Standard or Cinematic'], ['V or 1–4', 'Cabin, outside, front or back camera'], ['Scroll', 'Zoom, or lean in to read the desk'], ['N', 'Live map: small, full, off'], ['M', 'Sound'], ['T', 'Hints'], ['P', 'Autopilot'], ['Esc', 'Pause']]],
 ];
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', html = '') => {
@@ -21,17 +21,18 @@ export class Hud {
   private readonly mode = el('div', 'mode', 'Autopilot');
   private readonly toastBox = el('div', 'toast');
   private readonly sheet = el('div', 'sheet');
-  private readonly strip = el('div', 'strip');
   private readonly tipBox = el('div', 'tip');
   private toastUntil = 0;
   showHints = true;
-  /** Speed and distance read-out for views without the desk. */
-  showStrip = false;
+  /** Reads and changes the graphics setting, for the menu. */
+  graphics: { cinematic: boolean } = { cinematic: true };
+  /** Rain falling on this train and wetness of its rails, for hints. */
+  weather = { rain: 0, wet: 0 };
 
   constructor(root: HTMLElement) {
     this.hintBox.setAttribute('role', 'status');
     this.toastBox.style.opacity = '0';
-    root.append(this.hintBox, this.mode, this.toastBox, this.strip, this.tipBox, this.sheet);
+    root.append(this.hintBox, this.mode, this.toastBox, this.tipBox, this.sheet);
     this.tipBox.hidden = true;
   }
 
@@ -47,19 +48,27 @@ export class Hud {
 
   private help() { return KEY_HELP.map(([title, keys]) => `<h2>${title}</h2><ul class="keys">${keys.map(([k, t]) => `<li><kbd>${k}</kbd><span>${t}</span></li>`).join('')}</ul>`).join(''); }
 
-  menu(begin: (from: number, to: number, autopilot: boolean) => void, trip = { from: 5, to: 11 }) {
+  menu(begin: (from: number, to: number, autopilot: boolean, time: TimeOfDay, weather: WeatherChoice) => void, trip: { from: number; to: number; time: TimeOfDay; weather: WeatherChoice }) {
     const presets: [string, number, number][] = [['Viaduct into tunnel', 5, 11], ['City centre', 11, 17], ['South Delhi to Gurugram', 24, 33], ['Whole line', 0, STATIONS.length - 1]];
     const run = timetable();
     this.open(`<h1>Delhi Metro Yellow Line</h1>
       <p>Drive an eight-coach train from the cab. Stop at each yellow 8 board, work the doors and keep to the permitted speed. Every labelled control in the cab works: point at one to see its name.</p>
       <div class="presets" role="group" aria-label="Suggested runs">${presets.map(([n], i) => `<button type="button" data-preset="${i}">${n}</button>`).join('')}</div>
-      <div class="trip"><label>Start at<select data-trip="from"></select></label><label>Finish at<select data-trip="to"></select></label></div>
+      <div class="trip"><label>Start at<select data-trip="from"></select></label><label>Finish at<select data-trip="to"></select></label>
+        <label>Time<select data-trip="time"><option value="morning">Morning, 9:00 am</option><option value="evening">Sunset, 5:00 pm</option><option value="night">Night, 8:30 pm</option></select></label>
+        <label>Weather<select data-trip="weather"><option value="clear">Clear</option><option value="smog">Winter smog</option><option value="fog">Fog</option><option value="rain">Monsoon rain</option><option value="changing">Changes as you drive</option></select></label>
+        <label>Graphics<select data-trip="graphics"><option value="cinematic">Cinematic</option><option value="standard">Standard (faster)</option></select></label></div>
       <p class="trip-note"></p>
       <div class="row"><button class="primary" data-do="drive">Start driving</button><button data-do="watch">Watch the autopilot</button></div>
       <details><summary>Controls</summary>${this.help()}</details>
-      <p class="note">Unofficial fan project, not connected with DMRC. Track geometry © OpenStreetMap contributors (ODbL). Artwork made with ChatGPT.</p>`,
-    { drive: () => begin(trip.from, trip.to, false), watch: () => begin(trip.from, trip.to, true) }, true);
+      <p class="note">Unofficial fan project, not connected with DMRC. Track and city layout © OpenStreetMap contributors (ODbL). Artwork made with ChatGPT. Materials and props: ambientCG and Poly Haven (CC0).</p>`,
+    { drive: () => begin(trip.from, trip.to, false, trip.time, trip.weather), watch: () => begin(trip.from, trip.to, true, trip.time, trip.weather) }, true);
     const from = this.sheet.querySelector<HTMLSelectElement>('[data-trip=from]')!, to = this.sheet.querySelector<HTMLSelectElement>('[data-trip=to]')!, note = this.sheet.querySelector('.trip-note')!;
+    const time = this.sheet.querySelector<HTMLSelectElement>('[data-trip=time]')!, weather = this.sheet.querySelector<HTMLSelectElement>('[data-trip=weather]')!;
+    const graphics = this.sheet.querySelector<HTMLSelectElement>('[data-trip=graphics]')!;
+    graphics.value = this.graphics.cinematic ? 'cinematic' : 'standard'; graphics.onchange = () => { this.graphics.cinematic = graphics.value === 'cinematic'; };
+    time.value = trip.time; weather.value = trip.weather;
+    time.onchange = () => { trip.time = time.value as TimeOfDay; }; weather.onchange = () => { trip.weather = weather.value as WeatherChoice; };
     const refresh = () => {
       const option = (i: number) => `<option value="${i}">${i + 1}. ${STATIONS[i].name}</option>`;
       from.innerHTML = STATIONS.slice(0, -1).map((_, i) => option(i)).join('');
@@ -107,18 +116,10 @@ export class Hud {
     this.toast(`${s.total} / 100`, `Stopped ${Math.abs(r.error).toFixed(2)} m ${r.error < 0 ? 'short' : 'past'}${r.late > 0 ? `, ${Math.round(r.late)} s late` : ', on time'}`, 7);
   }
 
-  update(sim: Sim, notch: number, auto: boolean, sys: CabSystems, quiet = false) {
-    const text = this.showHints && !auto && !quiet ? hint(sim, notch, sys) : '';
+  update(sim: Sim, notch: number, auto: boolean, sys: CabSystems) {
+    const text = this.showHints && !auto ? hint(sim, notch, sys, this.weather) : '';
     if (this.hintBox.textContent !== text) this.hintBox.textContent = text;
     this.mode.hidden = !auto;
-    // The desk screens are out of sight in the other views, so repeat the essentials.
-    this.strip.hidden = !this.showStrip;
-    if (this.showStrip) {
-      const over = sim.atp.state !== 'ok';
-      const next = sim.serving ? `At ${STATIONS[sim.station].name}` : `${STATIONS[sim.station].name} ${Math.abs(sim.toMarker) < 30 ? sim.toMarker.toFixed(1) : Math.round(sim.toMarker)} m`;
-      const html = `<b class="${over ? 'over' : ''}">${Math.round(sim.train.speedKmh)} km/h</b><span>Permitted ${Math.round(sim.atp.view.permitted * 3.6)}</span><span>${sim.train.emergency ? 'Emergency' : sys.mode === 'ATO' ? 'ATO' : notchLabel(notch)}</span><span>${next}</span>`;
-      if (this.strip.innerHTML !== html) this.strip.innerHTML = html;
-    }
     if (performance.now() > this.toastUntil) this.toastBox.style.opacity = '0';
   }
 }

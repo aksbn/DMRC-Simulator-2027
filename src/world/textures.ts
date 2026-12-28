@@ -32,11 +32,12 @@ export const ambientScale = { value: 1 };
  * only, so the headlight still falls at full strength on dark parts of the tunnel.
  * This version follows the scene's ambient light: use it for the train and cab.
  */
-export const baked = (o: THREE.MeshStandardMaterialParameters) => bakedMaterial(o, false);
+type Baked = THREE.MeshStandardMaterialParameters & { /** Polish: how strongly level faces mirror the scene in the cinematic look. */ gloss?: number };
+export const baked = (o: Baked) => bakedMaterial(o, false);
 /** The same, unaffected by daylight: use it for tunnels and underground stations. */
-export const bakedFixed = (o: THREE.MeshStandardMaterialParameters) => bakedMaterial(o, true);
+export const bakedFixed = (o: Baked) => bakedMaterial(o, true);
 
-function bakedMaterial(o: THREE.MeshStandardMaterialParameters, fixed: boolean): THREE.MeshStandardMaterial {
+function bakedMaterial({ gloss = 0, ...o }: Baked, fixed: boolean): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, ...o });
   m.onBeforeCompile = (s) => {
     s.uniforms.ambientScale = fixed ? ambientScale : { value: 1 };
@@ -50,7 +51,9 @@ function bakedMaterial(o: THREE.MeshStandardMaterialParameters, fixed: boolean):
         #if defined( RE_IndirectSpecular )
           radiance *= vColor.rgb / ambientScale;
         #endif`);
+    if (gloss) s.fragmentShader = s.fragmentShader.replace('#include <opaque_fragment>', `#include <opaque_fragment>
+      gl_FragColor.a = 1.0 - ${(0.9 * gloss).toFixed(3)} * smoothstep(0.9, 0.98, (vec4(normalize(vNormal), 0.0) * viewMatrix).y);`);
   };
-  m.customProgramCacheKey = () => 'baked-light';
+  m.customProgramCacheKey = () => `baked-light-${gloss}`;
   return m;
 }

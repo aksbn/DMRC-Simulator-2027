@@ -26,13 +26,18 @@ export const BORE: ProfilePoint[] = (() => {
 const lightAngle = lampAngle - 0.17;
 const lampAt: ProfilePoint = [-(R - 0.11) * Math.cos(lightAngle), CY + (R - 0.11) * Math.sin(lightAngle)];
 
+/** No two fittings are equally bright: tubes age, a few are nearly gone, and some have been changed for whiter ones. */
+export const lampLevel = (i: number) => { const h = Math.abs(Math.sin(i * 12.9898) * 43758.5453) % 1; return h < 0.05 ? 0.12 : 0.72 + 0.42 * ((h * 7.31) % 1); };
+export function lampTint(i: number, out: THREE.Color) { const h = Math.abs(Math.sin(i * 78.233) * 9631.7) % 1, k = lampLevel(i); return out.setRGB(k * (h < 0.3 ? 1.08 : 0.97), k, k * (h < 0.3 ? 0.8 : 1.06)); }
+
 /** Light reaching a point from the two neighbouring fittings. */
 export function lampShade(c: number, [right, up]: ProfilePoint): number {
   const along = c - Math.floor(c / lampSpacing) * lampSpacing;
   const across = (right - lampAt[0]) ** 2 + (up - lampAt[1]) ** 2;
   const near = across + along * along, far = across + (lampSpacing - along) ** 2;
-  return 0.27 + 1.65 / (1 + 0.51 * near + 0.008 * near * near)
-    + 1.65 / (1 + 0.51 * far + 0.008 * far * far);
+  const i = Math.floor(c / lampSpacing);
+  return 0.25 + (1.68 * lampLevel(i)) / (1 + 0.51 * near + 0.008 * near * near)
+    + (1.68 * lampLevel(i + 1)) / (1 + 0.51 * far + 0.008 * far * far);
 }
 
 type Shade = typeof lampShade;
@@ -422,6 +427,14 @@ function marker(hm: number) {
   return material;
 }
 
+// Equipment on the walls: junction boxes with their conduits, relay cases, a dry riser with hose cabinets, and reflectors.
+const JUNCTION = assembly(box(0.13, 0.30, 0.24), box(0.035, 1.55, 0.03, -0.03, 0.88, 0.05), box(0.035, 1.55, 0.03, -0.03, 0.88, -0.05), box(0.012, 0.24, 0.18, 0.07));
+const CASE = assembly(box(0.30, 0.95, 0.72), box(0.014, 0.86, 0.32, 0.155, 0, 0.17), box(0.014, 0.86, 0.32, 0.155, 0, -0.17), box(0.03, 0.12, 0.025, 0.17, 0, 0.03), box(0.36, 0.04, 0.80, 0.01, 0.49));
+const CASE_LABEL = assembly(box(0.012, 0.13, 0.13, 0.17, 0.27, 0.17), box(0.012, 0.05, 0.22, 0.17, -0.3, -0.17));
+const CABINET = assembly(box(0.24, 0.72, 0.62), box(0.012, 0.6, 0.5, 0.125));
+const REFLECTOR = assembly(box(0.012, 0.075, 0.055));
+const COIL = assembly(new THREE.TorusGeometry(0.2, 0.022, 6, 18).rotateY(Math.PI / 2), new THREE.TorusGeometry(0.17, 0.02, 6, 18).rotateY(Math.PI / 2).translate(0.035, 0.01, 0));
+
 const DOOR_INTERVAL = 250, DOOR_PHASE = 36;
 
 function details(g: THREE.Group, from: number, to: number, origin: THREE.Vector3) {
@@ -435,6 +448,12 @@ function details(g: THREE.Group, from: number, to: number, origin: THREE.Vector3
   const phones = place(DOOR_INTERVAL, DOOR_PHASE + 1.85, [-2.66, 1.94]);
   instances(g, PHONE, MAT.phone, phones, lampShade);
   instances(g, HANDSET, MAT.cable, phones, lampShade);
+
+  instances(g, JUNCTION, MAT.equipment, place(24, 7.4, [-2.63, 1.35]), lampShade);
+  instances(g, COIL, MAT.cable, place(72, 31, [-2.52, 2.62]), lampShade);
+  const cases = place(120, 58, [2.42, 1.35]).map((p) => ({ ...p, angle: Math.PI })); instances(g, CASE, MAT.equipment, cases, lampShade); instances(g, CASE_LABEL, MAT.warning, cases, lampShade);
+  instances(g, CABINET, MAT.hose, place(90, 17, [2.50, 1.28]).map((p) => ({ ...p, angle: Math.PI })), lampShade);
+  instances(g, REFLECTOR, MAT.reflector, place(10, 3, [KERB + 0.008, 0.42]), () => 1.6);
 
   const sign = (c: number, right: number, up: number, w: number, h: number, material: THREE.Material, yaw: number, reach: number) => {
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), material);
@@ -478,6 +497,8 @@ export function buildTunnel(from: number, to: number): THREE.Group {
   const lamps = placements(repeatRows(lampSpacing), lampAt, Math.PI / 2 - lightAngle);
   instances(group, LAMP_HOUSING, MAT.hardware, lamps, lampShade);
   instances(group, LAMP_TUBE, MAT.lamp, lamps, lampShade);
+  const tubes = group.children[group.children.length - 1] as THREE.InstancedMesh, tint = new THREE.Color();
+  if (tubes.isInstancedMesh && tubes.material === MAT.lamp) lamps.forEach(({ row }, i) => tubes.setColorAt(i, lampTint(Math.round(row.c / lampSpacing), tint)));
   instances(group, POSTS, MAT.steel, placements(repeatRows(1.8), [POST, WALK_HEIGHT]), (c, [r, y]) => lampShade(c, [r, y + 0.5]));
   instances(group, CABLE_BRACKET, MAT.hardware, placements(repeatRows(3, 0.35), CABLES[2]), lampShade);
   instances(group, PIPE_BRACKET, MAT.hardware, placements(repeatRows(6, 0.9), PIPE), lampShade);

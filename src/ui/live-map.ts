@@ -3,7 +3,9 @@ import { headingAt, positionAt, structureAt, TRACK_END, TRACK_START } from '../r
 import type { Sim } from '../sim/sim';
 
 const W = 264, H = 138, METRES_ACROSS = 2800;
-const START_OF_DAY = 9 * 3600; // the run begins at 9:00
+let startOfDay = 9 * 3600;
+/** Clock time, in seconds after midnight, at which the run began. */
+export const setStartOfDay = (s: number) => { startOfDay = s; };
 
 /** Route sampled every 40 m, with how each piece should be drawn. */
 const route = (() => {
@@ -14,7 +16,7 @@ const route = (() => {
 const stops = STATIONS.map((s) => { const { x, z } = positionAt(s.chainage - 90); return { x, z, h: headingAt(s.chainage - 90) }; });
 
 export const clockTime = (s: number) => {
-  const t = Math.round(START_OF_DAY + s), pad = (n: number) => String(n).padStart(2, '0');
+  const t = Math.round(startOfDay + s), pad = (n: number) => String(n).padStart(2, '0');
   return `${Math.floor(t / 3600) % 24}:${pad(Math.floor(t / 60) % 60)}:${pad(t % 60)}`;
 };
 const minutes = (s: number) => { const t = Math.max(0, Math.round(s)); return t < 60 ? `${t} s` : `${Math.floor(t / 60)} min ${String(t % 60).padStart(2, '0')} s`; };
@@ -42,7 +44,7 @@ export class LiveMap {
   private z = NaN;
 
   constructor(parent: HTMLElement) {
-    this.root.className = 'map';
+    this.root.className = 'map small';
     this.root.setAttribute('aria-label', 'Live route map');
     this.root.innerHTML = `<header><span data-p="label"></span><b data-p="name"></b><i lang="hi" data-p="hindi"></i></header>
       <dl><div><dt>Distance</dt><dd data-p="distance"></dd></div><div><dt>Arrive in</dt><dd data-p="time"></dd></div><div><dt>Due</dt><dd data-p="due"></dd></div></dl>
@@ -56,15 +58,22 @@ export class LiveMap {
     parent.append(this.root);
   }
 
+  /** Small, then full, then off. */
+  cycle() {
+    if (this.root.hidden) { this.root.hidden = false; this.root.classList.add('small'); }
+    else if (this.root.classList.contains('small')) this.root.classList.remove('small');
+    else this.root.hidden = true;
+  }
+
   get visible() { return !this.root.hidden; }
   set visible(v: boolean) { this.root.hidden = !v; }
 
-  update(sim: Sim, ahead: number | null, now: number) {
+  update(sim: Sim, ahead: number | null, now: number, others: { front: number }[] = []) {
     if (this.root.hidden || now - this.last < 50) return;
     const first = !this.last || now - this.last > 1000;
     this.last = now;
     this.text(sim);
-    this.draw(sim, ahead, now, first);
+    this.draw(sim, ahead, now, first, others);
     this.drawStrip(sim);
   }
 
@@ -91,7 +100,7 @@ export class LiveMap {
     set(p.progress, `Station ${sim.station - sim.start + 1} of ${sim.end - sim.start + 1} to ${shortName(STATIONS[sim.end])}`);
   }
 
-  private draw(sim: Sim, ahead: number | null, now: number, jump: boolean) {
+  private draw(sim: Sim, ahead: number | null, now: number, jump: boolean, others: { front: number }[]) {
     const { g } = this, scale = W / METRES_ACROSS;
     const here = positionAt(sim.train.s), h = headingAt(sim.train.s);
     // Look a little way ahead of the train, and glide rather than jump.
@@ -136,6 +145,12 @@ export class LiveMap {
     });
 
     if (ahead !== null && ahead > sim.train.s) { const a = positionAt(ahead); g.fillStyle = '#7fc4ff'; g.beginPath(); g.arc(px(a.x), py(a.z), 4.5, 0, 7); g.fill(); }
+
+    // Trains on the other track, drawn just to its side of the line.
+    for (const o of others) {
+      const p = positionAt(o.front + 88), k = headingAt(o.front + 88), x = px(p.x - Math.cos(k) * 60), y = py(p.z + Math.sin(k) * 60);
+      g.save(); g.translate(x, y); g.rotate(Math.PI - k); g.fillStyle = '#7fe0a8'; g.beginPath(); g.moveTo(0, 7); g.lineTo(4.5, -5); g.lineTo(-4.5, -5); g.closePath(); g.fill(); g.restore();
+    }
 
     const x = px(here.x), y = py(here.z);
     g.save(); g.translate(x, y); g.rotate(-h);

@@ -3,6 +3,7 @@ import { STATIONS, type Station } from '../route/yellowLine';
 import { daylit } from './daylight';
 import { otherTrackAt, PLATFORM, stationSpan, VIADUCT } from './layout';
 import { trackToWorld, trackYaw } from './sweep';
+import { sunBeams } from './sunbeams';
 import { surface } from './textures';
 import {
   addOpenGuard, addStationRailway, addViaductDeck, chainageRepeats, OPEN_FLOOR, openBeam, openBox,
@@ -24,7 +25,7 @@ const granite = surface('platform-granite');
 const concrete = surface('tunnel-concrete');
 const steel = surface('brushed-steel');
 const M = {
-  floor: daylit({ ...granite, color: '#aba49a', normalScale: new THREE.Vector2(0.34, 0.34) }),
+  floor: daylit({ ...granite, gloss: 0.55, color: '#aba49a', normalScale: new THREE.Vector2(0.34, 0.34) }),
   edge: daylit({ ...granite, color: '#9b9992', normalScale: new THREE.Vector2(0.27, 0.27) }),
   recess: daylit({ color: '#4b4742', roughness: 0.95 }),
   line: daylit({ color: '#e6ac11', roughness: 0.7 }),
@@ -32,6 +33,8 @@ const M = {
   structure: daylit({ ...concrete, color: '#aaa394', normalScale: new THREE.Vector2(0.34, 0.34) }),
   wall: daylit({ ...surface('station-wall'), color: '#a9a598', normalScale: new THREE.Vector2(0.38, 0.38) }),
   steel: daylit({ ...steel, color: '#aeb2b1', normalScale: new THREE.Vector2(0.22, 0.22), metalness: 0.51 }),
+  // Elevated Yellow Line stations stand on painted blue arches.
+  arch: daylit({ color: '#3b7cc4', roughness: 0.42, metalness: 0.1 }),
   frame: daylit({ color: '#797e7c', roughness: 0.57, metalness: 0.39 }),
   trim: daylit({ color: '#434746', roughness: 0.66, metalness: 0.26 }),
   dark: daylit({ color: '#292d2d', roughness: 0.85 }),
@@ -186,6 +189,9 @@ function sectionFace(meshes: OpenMeshes, material: THREE.Material, c: number, ri
   meshes.place(material, new THREE.PlaneGeometry(w, high - low), { c, right, up: (low + high) / 2, yaw, light });
 }
 
+/** Roof panels are hidden while the camera looks down from above, leaving the frame. */
+export const showRoofs = (v: boolean) => { M.roof.visible = v; M.glazing.visible = v; };
+
 export function buildElevatedStation(index: number): THREE.Group {
   const s = STATIONS[index], { from, to } = stationSpan(s);
   const group = new THREE.Group(), origin = trackToWorld(from, 0, 0);
@@ -317,6 +323,8 @@ function sideWall(meshes: OpenMeshes, sites: number[], edge: number, side: numbe
   meshes.repeat(M.frame, MULLION, sites.map((c) => ({ c, right: glassR, up: PARAPET, light: 0.8 })));
 }
 
+const archLocationsOf = (from: number, to: number) => [from + 0.11, ...chainageRepeats(from + 1, to - 1, 6), to - 0.11];
+
 function canopy(meshes: OpenMeshes, from: number, to: number, left: number, right: number,
   roofY: (r: number) => number, platforms: Platform[], island: boolean, accent: THREE.Material,
   shade: (c: number) => number, clearAccess: (c: number, margin?: number) => boolean) {
@@ -337,19 +345,21 @@ function canopy(meshes: OpenMeshes, from: number, to: number, left: number, righ
     const x = ridge[i];
     return openBeam(new THREE.Vector3(x, roofY(x) - 0.142, 0), new THREE.Vector3(r, roofY(r) - 0.142, 0), 0.208, 0.13);
   });
+  // Sunlight falls through the three glazed strips.
+  meshes.group.add(sunBeams(archLocationsOf(from, to), [1, 3, 5].map((i) => [p(bands[i]), p(bands[i + 1])] as const), roofY, from));
   const headers = openTemplate(...ribs);
-  const archLocations = [from + 0.11, ...chainageRepeats(from + 1, to - 1, 6), to - 0.11];
-  meshes.repeat(M.frame, headers, archLocations.map((c) => ({ c, right: 0, up: 0, light: 0.69 })));
+  const archLocations = archLocationsOf(from, to);
+  meshes.repeat(M.arch, headers, archLocations.map((c) => ({ c, right: 0, up: 0, light: 0.69 })));
   const endRib = openTemplate(...ridge.slice(1).map((r, i) => {
     const x = ridge[i];
     return openBeam(new THREE.Vector3(x, roofY(x) - 0.035, 0), new THREE.Vector3(r, roofY(r) - 0.035, 0), 0.23, 0.20);
   }));
-  meshes.repeat(M.steel, endRib, [from + 0.073, to - 0.073].map((c) => ({ c, right: 0, up: 0, light: 0.82 })));
+  meshes.repeat(M.arch, endRib, [from + 0.073, to - 0.073].map((c) => ({ c, right: 0, up: 0, light: 0.82 })));
 
   for (const r of [...bands.map(p), ...[0.1, 0.365, 0.635, 0.90].map(p)]) {
     const y = roofY(r), h = r === left || r === right ? 0.24 : 0.092;
     meshes.profile(grid, [[r - 0.055, y - h], [r - 0.055, y + 0.025], [r + 0.055, y + 0.025],
-      [r + 0.055, y - h], [r - 0.055, y - h]], M.frame, () => 0.72);
+      [r + 0.055, y - h], [r - 0.055, y - h]], M.arch, () => 0.72);
   }
 
   const locations = island ? [
@@ -368,10 +378,10 @@ function canopy(meshes: OpenMeshes, from: number, to: number, left: number, righ
       const x = r + side * (island && y < H ? 0.44 : 1.08);
       return openBeam(new THREE.Vector3(0, 0, 0), new THREE.Vector3(x - r, roofY(x) - fork - 0.15, 0), 0.132, 0.135);
     }));
-    meshes.repeat(M.steel, forkTemplate, chainages.map((c) => ({ c, right: r, up: fork, light: shade(c) })));
+    meshes.repeat(M.arch, forkTemplate, chainages.map((c) => ({ c, right: r, up: fork, light: shade(c) })));
   }
   meshes.repeat(M.frame, BASE, base);
-  meshes.repeat(M.steel, SHAFT, shaft);
+  meshes.repeat(M.arch, SHAFT, shaft);
   meshes.repeat(accent, BAND, base);
 
   if (island) {

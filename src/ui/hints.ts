@@ -5,7 +5,7 @@ import type { Sim } from '../sim/sim';
 const DOOR_KEY = { left: 'Q', right: 'E' } as const;
 
 /** The one most useful thing to tell the driver now. */
-export function hint(sim: Sim, notch: number, sys: CabSystems): string {
+export function hint(sim: Sim, notch: number, sys: CabSystems, sky = { rain: 0, wet: 0 }): string {
   const s = STATIONS[sim.station], v = sim.train.speedKmh, d = sim.toMarker;
   if (sim.finished) return '';
   if (sys.vigilance === 'alert') return 'Vigilance alarm: press B or the yellow button now, or the train will stop.';
@@ -28,8 +28,9 @@ export function hint(sim: Sim, notch: number, sys: CabSystems): string {
   }
   if (sys.mode === 'ATO') return sys.atoRunning ? '' : 'ATO is waiting.';
   const target = sim.atp.view.target;
-  // Distance needed at an easy 0.6 m/s², plus two seconds to react.
-  const need = (sim.train.v * sim.train.v) / 1.2 + sim.train.v * 2;
+  if (sky.rain > 0.5 && !sys.wiper) return 'Rain on the windscreen. Press I for the wiper.';
+  // Distance needed at an easy 0.6 m/s², plus two seconds to react; more on wet rails.
+  const need = (sim.train.v * sim.train.v) / (1.2 * (1 - 0.16 * sky.wet)) + sim.train.v * 2;
   if (d < need) return d < 25 ? `${d.toFixed(1)} m to the marker. Ease off to Brake 1 or 2 just before you stop.` : `Brake for ${s.name}. Aim for Brake 4 and adjust.`;
   if (target && target.speed > 0 && target.speed * 3.6 < v) return `Slow to ${Math.round(target.speed * 3.6)} km/h within ${Math.round(target.distance)} m.`;
   if (sim.heldByTraffic) return 'Train ahead. Keep below the permitted speed.';

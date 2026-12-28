@@ -5,7 +5,7 @@ import { PLATFORM, stationSpan, TUNNEL } from './layout';
 import { MAT } from './materials';
 import { sweep, trackToWorld, trackYaw, type ProfilePoint } from './sweep';
 import { bakedFixed as baked, surface, texture } from './textures';
-import { addTrack, BORE } from './tunnel';
+import { addTrack } from './tunnel';
 
 const { height: H, edge: E, ceiling: C, trackBay } = PLATFORM;
 const FLOOR = TUNNEL.floor;
@@ -15,7 +15,7 @@ const lit = (color: string, strength: number, map?: THREE.Texture) =>
   new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(strength), map, toneMapped: false });
 
 const floor = baked({
-  ...surface('platform-granite'), color: '#a9a194', normalScale: new THREE.Vector2(0.35, 0.35),
+  ...surface('platform-granite'), gloss: 0.62, color: '#a9a194', normalScale: new THREE.Vector2(0.35, 0.35),
 });
 const compileFloor = floor.onBeforeCompile;
 floor.onBeforeCompile = (shader, renderer) => {
@@ -333,9 +333,12 @@ export function buildStation(index: number): THREE.Group {
   const far = E + width;
   const mid = (E + far) / 2;
   // Plan dimensions are measured toward the platform, and mirrored at a left-hand station.
-  const right = (v: number) => dir * v;
+  // Side stations have a second, mirrored platform for the other track: `mirror` switches every part to that side.
+  let mirror = false;
+  const right = (v: number) => dir * (mirror ? other - v : v);
+  const hand = () => (mirror ? -dir : dir);
   const other = island ? far + E : -trackBay;
-  const nearWall = island ? -2.35 : other - 2.35, farWall = island ? other + 2.35 : far;
+  const nearWall = island ? -2.35 : other - far, farWall = island ? other + 2.35 : far;
   const rows = [E + 1.12, far - 1.12];
   const accessAt = (from + to) / 2;
   const accessStart = accessAt - ACCESS_HALF_LENGTH, accessEnd = accessAt + ACCESS_HALF_LENGTH;
@@ -343,7 +346,7 @@ export function buildStation(index: number): THREE.Group {
   const clamp = (n: number) => Math.min(1, Math.max(0, n));
 
   const shade: Shade = (c, [r, up]) => {
-    const a = right(r);
+    const own = dir * r, a = island ? own : Math.max(own, other - own);
     const platform = clamp((a - E + 0.75) / 1.15) * (island ? clamp((far - a + 0.75) / 1.15) : 1);
     const lightDistance = Math.min(Math.abs(a - rows[0]), Math.abs(a - rows[1]));
     const pools = 0.55 / (1 + 0.42 * lightDistance ** 2);
@@ -361,7 +364,7 @@ export function buildStation(index: number): THREE.Group {
   const profile = (points: ProfilePoint[], material: THREE.Material, flip: boolean,
     uv: [number, number] = [1, 1], start = from, end = to, lighting = shade) => {
     meshes.keep(material, sweep(points.map(([a, y]) => [right(a), y]), start, end, origin, {
-      step: 1.2, shade: lighting, uv, flip: flip === (dir > 0),
+      step: 1.2, shade: lighting, uv, flip: flip === (hand() > 0),
     }));
   };
   const flat = (a: number, b: number, y: number, m: THREE.Material, up: boolean,
@@ -383,6 +386,7 @@ export function buildStation(index: number): THREE.Group {
   };
   const outsideAccess = (c: number, padding = 0) => c < accessStart - padding || c > accessEnd + padding;
 
+  const platformFloor = () => {
   flat(E, far, H, M.floor, true, [TILE, TILE]);
   const platformEdges = island ? [[E, 1], [far, -1]] : [[E, 1]];
   for (const [edge, facing] of platformEdges) {
@@ -397,6 +401,9 @@ export function buildStation(index: number): THREE.Group {
     strip(0.29, 0.395, H + 0.007, M.yellow);
     strip(0.49, 1.09, H + 0.008, M.tactile, [0.6, 0.6]);
   }
+  };
+  const bothSides = (build: () => void) => { build(); if (!island) { mirror = true; build(); mirror = false; } };
+  bothSides(platformFloor);
 
   for (const track of [0, other]) addTrack(group, from, to, origin, right(track), trackShade);
   // Fill the space alongside the track slabs and under the platform overhang.
@@ -409,7 +416,7 @@ export function buildStation(index: number): THREE.Group {
   }
 
   // The cable trays and conductor sit under the concrete services ceiling over each track bay.
-  flat(nearWall, E, C + 0.015, M.services, false, [3, 3]);
+  flat(island ? nearWall : other - E, E, C + 0.015, M.services, false, [3, 3]);
   if (island) flat(far, farWall, C + 0.015, M.services, false, [3, 3]);
   for (const track of [0, other]) {
     const rack = track - 1.03;
@@ -425,6 +432,7 @@ export function buildStation(index: number): THREE.Group {
       stationsAlong(1.5, 3.6, 0.5).map((c) => at(c, rack, C - 0.053)));
   }
 
+  const platformFittings = () => {
   // Use the same chainage samples on either side of the opening so its curved seams meet.
   for (const [start, end] of [[from, accessStart], [accessStart, accessEnd], [accessEnd, to]]) {
     flat(E, cutLeft, C, M.ceiling, false, [1.26, 2.4], start, end);
@@ -469,8 +477,8 @@ export function buildStation(index: number): THREE.Group {
   meshes.repeat(style.accent, COLUMN.band, columns);
   const furniture = stationsAlong(14, 24).filter((c) => outsideAccess(c, 2.1));
   const benches = furniture.flatMap((c) => {
-    const points = [at(c, mid + 0.32, H, (island ? dir : -dir) * Math.PI / 2)];
-    if (island) points.push(at(c, mid - 0.32, H, -dir * Math.PI / 2));
+    const points = [at(c, mid + 0.32, H, (island ? hand() : -hand()) * Math.PI / 2)];
+    if (island) points.push(at(c, mid - 0.32, H, -hand() * Math.PI / 2));
     return points;
   });
   meshes.repeat(M.steel, BENCH.seats, benches);
@@ -494,16 +502,19 @@ export function buildStation(index: number): THREE.Group {
   };
   hang(stationsAlong(23, 36).filter((c) => outsideAccess(c, 1)), E + 2.06, 3.58, NAME_CASE, NAME_FACE, style.sign);
   hang(stationsAlong(43, 55).filter((c) => outsideAccess(c, 1)), far - 2.1, 3.64, DISPLAY_CASE, DISPLAY_FACE, destination);
+  };
+  bothSides(platformFittings);
 
+  // On a side station's far platform these hang on its back wall, clear of the seats.
   const oppositeWalls = island ? [[nearWall, 1], [farWall, -1]] : [[nearWall, 1]];
   const mural = style.mural ??= new THREE.MeshBasicMaterial({ map: texture(`mural-${style.slug}`, { repeat: false }), color: '#dfdbd2' });
   for (const [a, inward] of oppositeWalls) {
     const yaw = dir * inward * Math.PI / 2;
-    const names = stationsAlong(14, 24).map((c) => at(c, a + inward * 0.13, 2.83, yaw));
+    const names = stationsAlong(14, 24).map((c) => at(c, a + inward * 0.13, island ? 2.83 : 3.3, yaw));
     meshes.repeat(M.trim, WALL_NAME_CASE, names);
     meshes.repeat(style.sign, WALL_NAME_FACE, names);
     for (const c of stationsAlong(26, 48)) {
-      const location = at(c, a + inward * 0.24, 2.53, yaw);
+      const location = at(c, a + inward * 0.24, island ? 2.53 : 2.85, yaw);
       meshes.place(M.trim, frame(6, style.muralHeight, 0.13), location);
       meshes.place(mural, new THREE.PlaneGeometry(6, style.muralHeight), location);
     }
@@ -530,8 +541,10 @@ export function buildStation(index: number): THREE.Group {
     new THREE.Vector2(lo - 0.5, FLOOR - 0.3), new THREE.Vector2(hi + 0.5, FLOOR - 0.3),
     new THREE.Vector2(hi + 0.5, C + 1), new THREE.Vector2(lo - 0.5, C + 1),
   ]);
-  for (const o of [0, right(other)]) {
-    shape.holes.push(new THREE.Path(BORE.map(([a, y]) => new THREE.Vector2(a + o, y))));
+  // The track bays run straight on into the twin-track halls either side of the station.
+  for (const [a, b] of island ? [[nearWall + 0.01, E], [far, farWall - 0.01]] : [[other - E, E]]) {
+    const [x1, x2] = [right(a), right(b)].sort((m, n) => m - n);
+    shape.holes.push(new THREE.Path([[x1, FLOOR], [x2, FLOOR], [x2, C + 0.04], [x1, C + 0.04]].map(([x, y]) => new THREE.Vector2(x, y))));
   }
   for (const c of [from, to]) {
     const end = new THREE.ShapeGeometry(shape);
@@ -539,8 +552,7 @@ export function buildStation(index: number): THREE.Group {
     for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / 3, uv.getY(i) / 3);
     meshes.place(M.end, end, at(c, 0, 0), 0.45);
   }
-  endGate(meshes, at(from + 0.72, mid, H), width);
-  endGate(meshes, at(to - 0.72, mid, H), width);
+  bothSides(() => { endGate(meshes, at(from + 0.72, mid, H), width); endGate(meshes, at(to - 0.72, mid, H), width); });
   meshes.attach();
   return group;
 }

@@ -27,16 +27,19 @@ export interface SweepOptions {
 }
 
 /** Extrudes a cross-section along the real track. Vertices are relative to `origin`. */
-export function sweep(profile: readonly ProfilePoint[], from: number, to: number, origin: THREE.Vector3, o: SweepOptions = {}) {
+export function sweep(shape: readonly ProfilePoint[] | ((c: number) => readonly ProfilePoint[]), from: number, to: number, origin: THREE.Vector3, o: SweepOptions = {}) {
   const rows = Math.max(1, Math.round((to - from) / (o.step ?? 2.5)));
   const [ua, va] = o.uv ?? [1, 1];
   const pos: number[] = [], uv: number[] = [], col: number[] = [], idx: number[] = [];
+  // A function gives a cross-section that changes along the way; the number of points must not.
+  const sectionAt = typeof shape === 'function' ? shape : () => shape;
+  const profile = sectionAt(from);
   const around = [0];
   for (let i = 1; i < profile.length; i++) around.push(around[i - 1] + Math.hypot(profile[i][0] - profile[i - 1][0], profile[i][1] - profile[i - 1][1]));
   const w = new THREE.Vector3();
   for (let r = 0; r <= rows; r++) {
     const c = from + ((to - from) * r) / rows;
-    profile.forEach((q, i) => {
+    sectionAt(c).forEach((q, i) => {
       trackToWorld(c, q[0], q[1], w).sub(origin);
       pos.push(w.x, w.y, w.z);
       uv.push(c / ua, around[i] / va);

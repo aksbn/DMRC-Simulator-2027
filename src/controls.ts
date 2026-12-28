@@ -7,7 +7,7 @@ export const notchDemand = (n: number) => (n > 0 ? n / NOTCH_MAX : n / -NOTCH_MI
 export type Action =
   | 'power' | 'brake' | 'neutral' | 'emergency' | 'reset' | 'doors-left' | 'doors-right' | 'doors-close'
   | 'horn' | 'lights' | 'reverser' | 'autopilot' | 'hints' | 'pause' | 'view' | 'mute' | 'map'
-  | 'key' | 'parking' | 'mode' | 'ato' | 'vigilance' | 'announce' | 'radio' | 'wiper' | 'flasher' | 'cab-light' | 'console-light' | 'dim';
+  | 'key' | 'parking' | 'mode' | 'ato' | 'vigilance' | 'announce' | 'radio' | 'wiper' | 'flasher' | 'cab-light' | 'console-light' | 'dim' | 'time' | 'weather' | 'graphics';
 
 export const KEYS: Record<string, Action> = {
   KeyW: 'power', ArrowUp: 'power', KeyS: 'brake', ArrowDown: 'brake', KeyX: 'neutral',
@@ -15,5 +15,5 @@ export const KEYS: Record<string, Action> = {
   KeyH: 'horn', KeyL: 'lights', KeyF: 'reverser', KeyP: 'autopilot', KeyT: 'hints', Escape: 'pause',
   KeyV: 'view', KeyM: 'mute', KeyN: 'map',
   KeyK: 'key', KeyJ: 'parking', KeyO: 'mode', KeyG: 'ato', KeyB: 'vigilance', KeyY: 'announce', KeyU: 'radio',
-  KeyI: 'wiper', KeyZ: 'flasher', Comma: 'cab-light', Period: 'console-light',
+  KeyI: 'wiper', KeyD: 'dim', BracketLeft: 'time', BracketRight: 'weather', Backslash: 'graphics', KeyZ: 'flasher', Comma: 'cab-light', Period: 'console-light',
 };

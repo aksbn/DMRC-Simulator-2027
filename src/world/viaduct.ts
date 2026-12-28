@@ -6,6 +6,7 @@ import { daylit } from './daylight';
 import { GAUGE, otherTrackAt, stationSpan, TUNNEL, VIADUCT } from './layout';
 import { trackToWorld, type ProfilePoint } from './sweep';
 import { surface } from './textures';
+import { emblem } from './livery';
 import { BORE } from './tunnel';
 
 type Shade = (c: number, p: ProfilePoint) => number;
@@ -232,10 +233,13 @@ export class OpenMeshes {
 
 const concrete = surface('tunnel-concrete');
 const slab = surface('track-slab');
+/** Sun-bleached concrete. The strengths bring it to the sandy tones measured in footage shot from a Delhi train. */
+const bleached = (hex: string, strength: number) => new THREE.Color(hex).multiplyScalar(strength);
 const M = {
-  concrete: daylit({ ...concrete, color: '#b5aa94', normalScale: new THREE.Vector2(0.28, 0.28) }),
-  retaining: daylit({ ...concrete, color: '#aaa69a', normalScale: new THREE.Vector2(0.38, 0.38) }),
-  plinth: daylit({ ...slab, color: '#a49d91', normalScale: new THREE.Vector2(0.43, 0.43) }),
+  concrete: daylit({ ...concrete, color: bleached('#b8aa8e', 1.3), normalScale: new THREE.Vector2(0.28, 0.28) }),
+  retaining: daylit({ ...concrete, color: bleached('#afa58f', 1.65), normalScale: new THREE.Vector2(0.38, 0.38) }),
+  plinth: daylit({ ...slab, color: bleached('#aa9d86', 1.8), normalScale: new THREE.Vector2(0.43, 0.43) }),
+  strip: daylit({ ...concrete, color: '#d2c4a4', normalScale: new THREE.Vector2(0.3, 0.3) }),
   rail: daylit({ color: '#645b53', metalness: 0.46, roughness: 0.59 }),
   running: daylit({ color: '#bbb9b0', metalness: 0.62, roughness: 0.29 }),
   hardware: daylit({ color: '#52514d', metalness: 0.34, roughness: 0.69 }),
@@ -244,6 +248,8 @@ const M = {
   debris: daylit({ color: '#887b68', roughness: 1 }),
   joint: daylit({ color: '#625b50', roughness: 0.94 }),
   white: daylit({ color: '#d8d9d3', roughness: 0.58, metalness: 0.16 }),
+  // Yellow Line railings are painted light blue.
+  railing: daylit({ color: '#76a3be', roughness: 0.5, metalness: 0.1 }),
   metal: daylit({ color: '#858b8b', metalness: 0.39, roughness: 0.52 }),
   darkMetal: daylit({ color: '#4c504f', metalness: 0.29, roughness: 0.71 }),
   cabinet: daylit({ color: '#929591', metalness: 0.18, roughness: 0.66 }),
@@ -266,10 +272,21 @@ const BLOCK = openTemplate(openBox(0.32, 0.063, 0.26, 0, -0.1825));
 const FASTENER = openTemplate(openBox(0.235, 0.028, 0.17, 0, -0.143),
   openBox(0.064, 0.025, 0.078, -0.089, -0.118), openBox(0.064, 0.025, 0.078, 0.089, -0.118));
 
+// Raised strips along the inner side of each rail, cast in lengths: they would hold a derailed train on the deck.
+const STRIP_LENGTH = 4.2, STRIP_AT = 0.52;
+const STRIP = (() => {
+  const top = 0.03, foot = OPEN_FLOOR - 0.02, w = 0.105, cut = 0.018, l = STRIP_LENGTH - 0.08;
+  const outline = new THREE.Shape([[-w, foot], [w, foot], [w, top - cut], [w - cut, top], [-w + cut, top], [-w, top - cut]].map(([x, y]) => new THREE.Vector2(x, y)));
+  const g = new THREE.ExtrudeGeometry(outline, { depth: l, bevelEnabled: false }).translate(0, 0, -l / 2);
+  const p = g.getAttribute('position'), n = g.getAttribute('normal'), uv = g.getAttribute('uv');
+  for (let i = 0; i < p.count; i++) { const side = Math.abs(n.getX(i)) > 0.7; uv.setXY(i, Math.abs(n.getZ(i)) > 0.7 ? p.getX(i) / 3 : p.getZ(i) / 3, (side ? p.getY(i) : p.getX(i)) / 3); }
+  return openTemplate(g);
+})();
+
 function tracks(meshes: OpenMeshes, from: number, to: number, offsets: Offset[], shade: Shade, floor: Offset = () => OPEN_FLOOR) {
   const grid = rows(from, to, 1.5);
   const fastenings = chainageRepeats(from, to, 0.7);
-  const bearings: OpenPlacement[] = [];
+  const bearings: OpenPlacement[] = [], strips: OpenPlacement[] = [];
   for (const offset of offsets) {
     meshes.profile(grid, (c) => [[-1.33, floor(c)], [-1.26, -0.205], [-0.126, -0.205]], M.plinth, shade, [3, 3], offset);
     meshes.profile(grid, (c) => [[0.126, -0.205], [1.26, -0.205], [1.33, floor(c)]], M.plinth, shade, [3, 3], offset);
@@ -279,12 +296,17 @@ function tracks(meshes: OpenMeshes, from: number, to: number, offsets: Offset[],
       const railAt = (c: number) => offset(c) + side * GAUGE / 2;
       meshes.profile(grid, RAIL, M.rail, shade, [1, 1], railAt);
       meshes.profile(grid, RUNNING, M.running, shade, [1, 1], railAt);
+      for (const c of chainageRepeats(from, to, STRIP_LENGTH, STRIP_LENGTH / 2)) {
+        const right = offset(c) + side * STRIP_AT;
+        strips.push({ c, right, up: 0, light: shade(c, [right, 0]) });
+      }
       for (const c of fastenings) {
         const right = railAt(c);
         bearings.push({ c, right, up: 0, light: shade(c, [right, -0.13]) });
       }
     }
   }
+  meshes.repeat(M.strip, STRIP, strips);
   meshes.repeat(M.plinth, BLOCK, bearings);
   meshes.repeat(M.hardware, FASTENER, bearings);
 }
@@ -310,10 +332,26 @@ function capProfile(r: number, low: number, high: number): Profile {
     [r + WALL / 2 - 0.039, high], [r + WALL / 2, high - 0.045], [r + WALL / 2, low]];
 }
 
+const FLAT_TOP: Offset = () => PARAPET;
+let cast: THREE.Material | undefined;
+/** The emblem as a shadowed relief in bare concrete. */
+function castEmblem() {
+  if (cast) return cast;
+  const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d')!;
+  emblem(g, 125, 124, 118, '#d9cfba'); emblem(g, 129, 130, 118, '#6f6656');
+  const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8;
+  return (cast = daylit({ map, roughness: 0.95, alphaTest: 0.5, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+}
+
 export function addOpenGuard(meshes: OpenMeshes, from: number, to: number, edges: Offset[],
-  top: Offset = () => PARAPET, base: Offset = () => SLAB, shade: Shade = open) {
+  top: Offset = FLAT_TOP, base: Offset = () => SLAB, shade: Shade = open) {
   const grid = rows(from, to, 1.5);
   const posts: OpenPlacement[] = [], bars: OpenPlacement[] = [];
+  // The metro's round emblem is cast into the outer face of the parapet beside every pier.
+  if (top === FLAT_TOP && edges.length === 2) edges.forEach((edge, i) => {
+    const out = i ? 1 : -1;
+    for (const c of chainageRepeats(from, to, pierSpacing, 4)) meshes.place(castEmblem(), new THREE.PlaneGeometry(0.62, 0.62).rotateY(out * Math.PI / 2), { c, right: edge(c) + out * (WALL / 2 + 0.004), up: 0.02, light: 0.95 });
+  });
   for (const edge of edges) {
     meshes.profile(grid, (c) => capProfile(edge(c), base(c), top(c)), M.retaining, shade, [3, 2]);
     for (const h of [0.053, 0.886]) {
@@ -321,7 +359,7 @@ export function addOpenGuard(meshes: OpenMeshes, from: number, to: number, edges
         const r = edge(c), y = top(c) + h;
         return [[r - 0.024, y - 0.02], [r - 0.024, y + 0.02], [r + 0.024, y + 0.02],
           [r + 0.024, y - 0.02], [r - 0.024, y - 0.02]];
-      }, M.white, shade);
+      }, M.railing, shade);
     }
     for (const c of chainageRepeats(from, to, 1.8)) {
       const right = edge(c), up = top(c);
@@ -332,8 +370,8 @@ export function addOpenGuard(meshes: OpenMeshes, from: number, to: number, edges
       bars.push({ c, right, up, light: shade(c, [right, up + 0.45]) });
     }
   }
-  meshes.repeat(M.white, POST, posts);
-  meshes.repeat(M.white, BAR, bars);
+  meshes.repeat(M.railing, POST, posts);
+  meshes.repeat(M.railing, BAR, bars);
 }
 
 const leftGuard: Offset = () => LEFT + WALL / 2;
@@ -508,32 +546,32 @@ const CABINET = openTemplate(openBox(0.48, 0.76, 0.53, 0, 0.43), openBox(0.51, 0
 const CABINET_DETAILS = openTemplate(openBox(0.028, 0.64, 0.435, 0.246, 0.421),
   openBox(0.022, 0.093, 0.023, 0.266, 0.47, 0.133),
   ...[0.21, 0.245, 0.28].map((y) => openBox(0.024, 0.016, 0.151, 0.264, y, -0.061)));
-const plates = new Map<number, THREE.Material>();
-const PLATE = new THREE.PlaneGeometry(0.34, 0.22);
+// Blue number plates on the masts, as on DMRC viaducts: the kilometre over the mast's number within it. ------------
+const PLATE_W = 0.4, PLATE_H = 0.33, TILES = 12, BLANK = 10, LINE = 11;
+let plateSheet: THREE.Material | undefined;
+/** One sheet of yellow figures on blue, shared by every plate, so a whole stretch of line is a single draw. */
+function plateMaterial() {
+  if (plateSheet) return plateSheet;
+  const canvas = document.createElement('canvas'); canvas.width = TILES * 64; canvas.height = 96;
+  const g = canvas.getContext('2d')!;
+  g.fillStyle = '#0b2a94'; g.fillRect(0, 0, canvas.width, 96); g.fillStyle = '#f2cf3a'; g.fillRect(LINE * 64, 0, 64, 96);
+  g.font = '700 92px "Helvetica Neue", Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  for (let i = 0; i < 10; i++) g.fillText(String(i), i * 64 + 32, 52, 54);
+  const map = new THREE.CanvasTexture(canvas); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8;
+  return (plateSheet = daylit({ map, roughness: 0.85 }));
+}
 
-function distancePlate(c: number) {
-  let material = plates.get(c);
-  if (material) return material;
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 160;
-  const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = '#d4d3c7';
-  ctx.fillRect(0, 0, 256, 160);
-  ctx.strokeStyle = '#444746';
-  ctx.lineWidth = 6;
-  ctx.strokeRect(6, 6, 244, 148);
-  ctx.fillStyle = '#262b2c';
-  ctx.font = 'bold 80px monospace';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(`${Math.trunc(c / 1000)}/${Math.abs(c % 1000) / 100}`, 128, 86, 226);
-  const map = new THREE.CanvasTexture(canvas);
-  map.colorSpace = THREE.SRGBColorSpace;
-  map.anisotropy = 4;
-  material = daylit({ map, side: THREE.DoubleSide, roughness: 0.86 });
-  plates.set(c, material);
-  return material;
+function plateGeometry(km: number, mast: number) {
+  const parts: THREE.BufferGeometry[] = [];
+  const tile = (n: number, w: number, h: number, x: number, y: number, z: number) => {
+    const q = new THREE.PlaneGeometry(w, h).translate(x, y, z), uv = q.getAttribute('uv');
+    // Stay just inside each tile so its neighbours never bleed in.
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, (n + 0.04 + 0.92 * uv.getX(i)) / TILES, 0.03 + 0.94 * uv.getY(i));
+    parts.push(q);
+  };
+  tile(BLANK, PLATE_W, PLATE_H, 0, 0, 0); tile(LINE, PLATE_W * 0.8, 0.013, 0, 0, 0.003);
+  [km, mast].forEach((value, row) => { const s = String(value); [...s].forEach((d, i) => tile(+d, 0.092, 0.128, (i - (s.length - 1) / 2) * 0.094, row ? -0.081 : 0.081, 0.003)); });
+  return mergeGeometries(parts)!;
 }
 
 function walkway(meshes: OpenMeshes, from: number, to: number, shade: Shade, floor: Offset, blend: Offset = () => 1) {
@@ -575,11 +613,11 @@ function mastDetails(meshes: OpenMeshes, from: number, to: number, shade: Shade,
   }
   meshes.repeat(M.cabinet, CABINET, cabinets);
   meshes.repeat(M.metal, CABINET_DETAILS, cabinets);
-  for (const c of chainageRepeats(from, to, 100)) {
-    if (visibility(c) < 0.99) continue;
-    const right = -2.57;
-    meshes.place(M.metal, openBox(0.37, 0.25, 0.037, 0, 0, -0.024), { c, right, up: 0.96, yaw: 0.82 });
-    meshes.place(distancePlate(c), PLATE.clone(), { c, right, up: 0.96, yaw: 0.82, light: shade(c, [right, 0.96]) });
+  // Even numbers on our side and odd ones across the line, each facing the trains on its own track.
+  for (const { c, right, light } of poles) {
+    const ours = right < 0, metre = ((c % 1000) + 1000) % 1000, mast = 2 * Math.floor(metre / mastSpacing) + (ours ? 2 : 1), up = 3.05, yaw = ours ? 0.12 : Math.PI + 0.12;
+    meshes.place(M.darkMetal, openBox(PLATE_W + 0.02, PLATE_H + 0.02, 0.012, 0, 0, 0.125), { c, right, up, yaw, light });
+    meshes.place(plateMaterial(), plateGeometry(Math.max(0, Math.floor(c / 1000)), mast).translate(0, 0, 0.133), { c, right, up, yaw, light });
   }
 }
 

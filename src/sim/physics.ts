@@ -16,6 +16,8 @@ export class TrainPhysics {
   emergency = false;
   /** Set by interlocks. */
   tractionCut = false;
+  /** Share of full force the rail can carry; below 1 when wet. */
+  grip = 1;
   /** Spring-applied brake for a standing train. */
   parking = false;
   /** Effort now reaching the wheels. */
@@ -50,9 +52,9 @@ export class TrainPhysics {
     this.brake = slew(this.brake, wantBrake, TRAIN.brakeLag);
 
     const dir = this.reverser === 'R' ? -1 : 1;
-    const drive = this.traction * dir - this.grade();
+    const drive = this.traction * Math.min(1, this.grip + 0.06) * dir - this.grade();
     const resist = 0.012 + 0.0003 * speed + 0.00004 * speed * speed;
-    const hold = this.brake + resist;
+    const hold = this.brake * this.grip + resist;
 
     if (this.v === 0) {
       if (Math.abs(drive) <= hold) { this.a = 0; return; }
