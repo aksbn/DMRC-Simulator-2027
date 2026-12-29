@@ -1,9 +1,9 @@
 # Yellow Line cab simulator
 
-**Play it here: https://aksbn.github.io/DMRC-Simulator-2027-V1.0.1/**
+**Play it here: https://aksbn.github.io/DMRC-Simulator-2027/**
 
 Drive a metro train from the cab along the whole Yellow Line, in your browser. Best on a laptop or desktop with a keyboard.
-This branch holds the finished game, version 1.0.1. The code it is built from is on the [`source` branch](https://github.com/aksbn/DMRC-Simulator-2027-V1.0.1/tree/source).
+This branch holds the finished game, version 1.0.1. The code it is built from is on the [`source` branch](https://github.com/aksbn/DMRC-Simulator-2027/tree/source).
 
 Unofficial fan project, not connected with DMRC. Track geometry and city layout © OpenStreetMap contributors, ODbL 1.0.
 
