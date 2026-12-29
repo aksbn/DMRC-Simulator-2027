@@ -3,7 +3,7 @@
 Drive a metro train from the cab along the whole Delhi Metro Yellow Line, or any part of it, in the browser.
 All 37 stations, Samaypur Badli to Millennium City Centre Gurugram, on viaduct and in tunnel.
 
-**Play it: https://aksbn.github.io/DMRC-Simulator-2027-V1.0.1/**
+**Play it: https://aksbn.github.io/DMRC-Simulator-2027/**
 
 This `source` branch holds the code. The `main` branch holds the finished game that the website serves; build it with
 `npx vite build --base ./` and copy `dist` over it.
