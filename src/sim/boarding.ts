@@ -1,5 +1,5 @@
 import { STATIONS, TRAIN } from '../route/yellowLine';
-import { doorChainage, DOOR_CENTRES, DOORS, newPerson, PlatformPeople, TICK, type Person } from './crowd';
+import { doorChainage, DOOR_CENTRES, DOORS, isWoman, newPerson, PlatformPeople, TICK, type Person } from './crowd';
 
 /** Metres from the middle of a coach to the middle of its doorway, and to where someone stepping in counts as aboard. */
 const DOORWAY = 1.55, ABOARD = 1.12;
@@ -18,7 +18,7 @@ export class TrainLoad {
 
   /** Puts people in their places as if the journey were already under way. `next` is the station ahead. */
   fill(perCoach: number, next: number, choose: () => number) {
-    for (let coach = 0; coach < TRAIN.coaches; coach++) { const n = Math.min(PLACES.length - 4, Math.round(perCoach * (0.75 + this.random() * 0.5))); for (let k = 0; k < n; k++) { const p = newPerson(choose(), this.random); this.seat(p, coach, next); } }
+    for (let coach = 0; coach < TRAIN.coaches; coach++) { const n = Math.min(PLACES.length - 4, Math.round(perCoach * (0.75 + this.random() * 0.5))); for (let k = 0; k < n; k++) { let look = choose(); for (let i = 0; coach === 0 && !isWoman(look) && i < 60; i++) look = choose(); if (coach === 0 && !isWoman(look)) break; this.seat(newPerson(look, this.random), coach, next); } }
   }
   private seat(p: Person, coach: number, next: number) {
     const place = this.free(coach, 0); if (place < 0) return; const at = PLACES[place]; this.held[coach][place] = true; p.state = 'ride'; p.pose = at.sit ? 'sit' : 'hold'; p.speed = 0;

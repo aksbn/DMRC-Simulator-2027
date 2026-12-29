@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { TRAIN } from '../route/yellowLine';
+import { STATIONS, TRAIN } from '../route/yellowLine';
 
 /*
  * The moulded nose and the painted markings of a Delhi Metro Line 2 (Yellow Line) train, drawn from photographs.
@@ -99,6 +99,8 @@ export function emblem(g: CanvasRenderingContext2D, x: number, y: number, r: num
 }
 const FACE = '"Arial Rounded MT Bold", "Helvetica Neue", Arial, sans-serif';
 
+/** Outline of one half of the windscreen: across from the middle, and up from the rails. */
+export const WINDSCREEN: XY[] = [[0.525, 3.41], [1.195, 3.34], [1.075, 2.06], [0.525, 2.06]];
 /** Paint and gloss for the whole nose. Points are given as seen from the front: x to the viewer's right. */
 export function nosePaint() {
   const { half, low, high, k } = SHEET, W = Math.round(2 * half * k), H = Math.round((high - low) * k);
@@ -132,27 +134,32 @@ export function nosePaint() {
     // Windscreen, with the lamp cluster below it.
     fill(flip([[0.495, 3.45], [1.24, 3.37], [1.075, 1.665], [0.495, 1.665]], s), '#07090a', 0.12, 0.07);
     fill(flip([[0.525, 3.41], [1.195, 3.34], [1.075, 2.06], [0.525, 2.06]], s), '#141b1f', 0.05, 0.06);
+    // The glass itself is an opening; the train puts a pane behind it.
+    path(g, flip(WINDSCREEN.map(([x, y]): XY => [x + (x > 1 ? -0.005 : 0.005), y + (y > 3 ? -0.005 : 0.005)]), s), 0.06); g.globalCompositeOperation = 'destination-out'; g.fill(); g.globalCompositeOperation = 'source-over';
     fill(flip([[0.505, 1.985], [1.098, 1.985], [1.07, 1.675], [0.505, 1.675]], s), '#d63a1e', 0.28, 0.035);
     for (const x of LAMPS) {
       const c = at(s * x, LAMP_Y), dot = (r: number, paint: string) => { g.beginPath(); g.arc(c[0], c[1], r * k, 0, 7); g.fillStyle = paint; g.fill(); };
-      dot(0.092, '#3a1510'); dot(0.084, '#8d9498'); dot(0.07, '#dfe5e6'); q.beginPath(); q.arc(c[0], c[1], 0.09 * k, 0, 7); q.fillStyle = 'rgb(0 26 0)'; q.fill();
+      dot(0.092, '#3a1510'); dot(0.084, '#767d80'); dot(0.07, '#5d6467'); dot(0.03, '#7f878a'); q.beginPath(); q.arc(c[0], c[1], 0.09 * k, 0, 7); q.fillStyle = 'rgb(0 26 0)'; q.fill();
     }
     word('8', s * 1.405, 2.5, 0.62, YELLOW);
     // Skirt joint and lifting points.
     line([[s * 0.62, 0.66], [s * 1.5, 0.66]], 0.007, 'rgb(60 66 70 / 0.6)');
   }
-  // Number and destination displays behind the glass.
-  for (const [x, t] of [[-0.86, 'YELLOW LINE'], [0.86, '127']] as const) { fill([[x - 0.27, 3.32], [x + 0.27, 3.32], [x + 0.26, 3.17], [x - 0.26, 3.17]], '#22282b', 0.1, 0.01); word(t, x, 3.243, 0.075, '#ffae2b', '"Menlo", "Courier New", monospace', 700); }
+  // Dark panels for the two destination displays; the words are laid over them.
+  for (const x of [-0.86, 0.86]) fill([[x - 0.285, 3.335], [x + 0.285, 3.335], [x + 0.275, 3.155], [x - 0.275, 3.155]], '#0c0f10', 0.1, 0.01);
   // Marker lamp above the door.
   fill([[-0.135, 3.7], [0.135, 3.7], [0.135, 3.52], [-0.135, 3.52]], '#14181a', 0.2, 0.03); fill([[-0.098, 3.665], [0.098, 3.665], [0.098, 3.555], [-0.098, 3.555]], '#ff8d1e', 0.2, 0.012);
   emblem(g, ...at(0, 2.42), 0.285 * k);
   if (MARKS) word('BOMBARDIER', 0, 1.6, 0.088, '#15181a', '"Helvetica Neue", Arial, sans-serif', 800);
+  // Train number at the foot of the door, the same as on the driver's desk.
+  word('YL 27', 0, 1.125, 0.07, '#2a2f32', '"Helvetica Neue", Arial, sans-serif', 700);
   // Opening for the coupler.
   path(g, [[-0.5, 1.06], [0.5, 1.06], [0.5, 0.2], [-0.5, 0.2]], 0.05); g.globalCompositeOperation = 'destination-out'; g.fill(); g.globalCompositeOperation = 'source-over';
 
   const map = new THREE.CanvasTexture(colour.c), roughnessMap = new THREE.CanvasTexture(gloss.c); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = roughnessMap.anisotropy = 16;
   return { map, roughnessMap };
 }
+/** Two lamps a side. Going forward the outer one is lit; at the tail the inner one shows red. */
 export const LAMPS = [0.67, 0.915], LAMP_Y = 1.83;
 
 /** Side markings: the emblem between chevrons, and the coach-count figure on the windows. */
@@ -166,4 +173,28 @@ export function decalSheet() {
   for (const s of [-1, 1]) for (let i = 0; i < 3; i++) { const x = 512 + s * (0.36 + i * 0.095) * m, h = 0.092 * m; g.beginPath(); g.moveTo(x, y - h); g.lineTo(x + s * 0.062 * m, y); g.lineTo(x, y + h); g.stroke(); }
   g.fillStyle = YELLOW; g.font = `800 470px ${FACE}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('8', 205, 780);
   const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 16; return map;
+}
+
+let womens: THREE.Texture | undefined;
+/** The pink sign of the coach reserved for women, in Hindi and English. */
+export function womensSign() {
+  if (womens) return womens; const c = document.createElement('canvas'); c.width = 1024; c.height = 768; const g = c.getContext('2d')!; g.fillStyle = '#d3257a'; g.fillRect(0, 0, 1024, 768); g.strokeStyle = '#ffffff'; g.lineWidth = 14; g.strokeRect(26, 26, 972, 716); g.fillStyle = '#ffffff';
+  // A plain figure in a dress.
+  g.beginPath(); g.arc(200, 214, 62, 0, 7); g.fill(); g.beginPath(); g.moveTo(152, 294); g.lineTo(248, 294); g.lineTo(312, 530); g.lineTo(88, 530); g.closePath(); g.fill(); for (const x of [150, 214]) g.fillRect(x, 526, 36, 122);
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '700 128px "Kohinoor Devanagari", "Noto Sans Devanagari", Arial, sans-serif'; g.fillText('केवल', 660, 200); g.fillText('महिलाएं', 660, 348); g.font = '800 104px "Helvetica Neue", Arial, sans-serif'; g.fillText('WOMEN', 660, 500); g.fillText('ONLY', 660, 618);
+  womens = new THREE.CanvasTexture(c); womens.colorSpace = THREE.SRGBColorSpace; womens.anisotropy = 16; return womens;
+}
+
+/** Outlines of the destination displays, Hindi on the viewer's left and English on the right. Across as seen from the front. */
+export const DISPLAYS = [-0.86, 0.86].map((x) => ({ x, y: 3.245, w: 0.535, h: 0.158 }));
+const boards = new Map<number, THREE.Material>();
+/** Splits a name over two rows of about the same length. */
+const rows = (t: string) => { const w = t.split(' '); if (t.length < 13 || w.length < 2) return [t]; let best = 1, gap = Infinity; for (let i = 1; i < w.length; i++) { const d = Math.abs(w.slice(0, i).join(' ').length - w.slice(i).join(' ').length); if (d < gap) { gap = d; best = i; } } return [w.slice(0, best).join(' '), w.slice(best).join(' ')]; };
+/** Amber lamps spelling a station's name: Hindi in the left half of the picture, English in the right. */
+export function destinationBoard(station: number) {
+  let m = boards.get(station); if (m) return m; const s = STATIONS[station], W = 1024, H = 302, c = document.createElement('canvas'); c.width = W * 2; c.height = H; const g = c.getContext('2d')!; g.fillStyle = '#0a0c0d'; g.fillRect(0, 0, W * 2, H); g.fillStyle = '#ffab2e'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  [[s.hindi, '"Kohinoor Devanagari", "Noto Sans Devanagari", Arial, sans-serif'], [s.name.toUpperCase(), '"Helvetica Neue", Arial, sans-serif']].forEach(([text, font], k) => { const list = rows(text), size = list.length > 1 ? 128 : 190; list.forEach((t, i) => { g.font = `700 ${size}px ${font}`; g.fillText(t, W * (k + 0.5), H * (list.length > 1 ? 0.27 + 0.48 * i : 0.52), W * 0.94); }); });
+  // The grid between the lamps.
+  g.fillStyle = 'rgba(10,12,13,.5)'; for (let x = 0; x < W * 2; x += 10) g.fillRect(x, 0, 2.5, H); for (let y = 0; y < H; y += 10) g.fillRect(0, y, W * 2, 2.5);
+  const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 16; m = new THREE.MeshBasicMaterial({ map, color: new THREE.Color(1.25, 1.2, 1.1), toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }); boards.set(station, m); return m;
 }

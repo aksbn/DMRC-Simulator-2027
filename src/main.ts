@@ -18,16 +18,19 @@ import { City, Sky } from './world/city';
 import { showRoofs } from './world/elevated-station';
 import { climate, hazeSeen, outdoorLight, setClimate, sunShadow } from './world/daylight';
 import { opennessAt, stationAt, TUNNEL } from './world/layout';
+import { Driver } from './world/driver';
 import { HeadlightDust } from './world/dust';
 import { stirDust } from './world/sunbeams';
 import { Passengers } from './world/passengers';
 import { Oncoming } from './world/oncoming';
+import { PlatformGates } from './world/platform-gates';
 import { tracksShare } from './world/other-track';
 import { Rain } from './world/rain';
 import { Signals } from './world/signals';
+import { Sparks } from './world/sparks';
 import { trackToWorld, trackYaw } from './world/sweep';
 import { ambientScale } from './world/textures';
-import { setTrainGlass, TrainModel } from './world/train';
+import { setCabGlow, setTrainGlass, TrainModel, watchTrainsFrom } from './world/train';
 import { World } from './world/world';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#view')!;
@@ -50,9 +53,9 @@ const ui = document.querySelector<HTMLElement>('#ui')!, map = new LiveMap(ui), h
 // Everything in `line` uses world coordinates; the group is shifted so the train's front stays near (0,0,0).
 const line = new THREE.Group();
 const world = new World(), signals = new Signals(), passengers = new Passengers(), city = new City(), sky = new Sky(), oncoming = new Oncoming(), rain = new Rain();
-const ownTrain = new TrainModel({ interior: true }), leadTrain = new TrainModel({ interior: false });
+const ownTrain = new TrainModel({ interior: true, crewed: true }), driver = new Driver(), sparks = new Sparks(), gates = new PlatformGates(), leadTrain = new TrainModel({ interior: false });
 leadTrain.setView('outside');
-line.add(city.group, world.group, oncoming.group, signals.group, passengers.view.group, ownTrain.group, leadTrain.group);
+line.add(city.group, world.group, oncoming.group, signals.group, passengers.view.group, ownTrain.group, driver.group, sparks.group, gates.group, leadTrain.group);
 
 const cab = new Cab();
 const rig = new THREE.Group();
@@ -106,7 +109,7 @@ function reset() {
   setClimate(conditions);
   setStartOfDay(STARTS[trip.time]);
   traffic = new OppositeTraffic(undefined, conditions.peakUntil, tracksShare);
-  traffic.update(0, sim.train.s);
+  traffic.update(0, sim.train.s); ownTrain.bound(trip.to); leadTrain.bound(trip.to);
   cab.setRadio('Control centre. Radio check OK.');
   notch = NOTCH_MIN; auto = false; day = opennessAt(sim.train.s);
   sound.silence();
@@ -274,6 +277,7 @@ function advance(dt: number, silent = false) {
     sys.step(dt, notchDemand(notch));
     if (!silent && sys.vigilance === 'alert' && was === 'ok') sound.vigilance();
   }
+  const wire = sys.power(dt); if (wire && !silent) { sound.pantograph(wire); if (wire === 'folding') hud.toast('Pantographs down', 'The key is off, so the train has let go of the wire.', 4); else if (wire === 'rising') hud.toast('Pantographs rising', 'There is power once they touch the wire.', 4); }
   conditions.step(dt);
   sim.train.grip = conditions.grip(opennessAt(sim.train.s));
   sim.step(dt);
@@ -345,15 +349,18 @@ function draw(dt: number) {
   // The wipers run whichever camera is in use; other trains use theirs in the rain.
   cab.runWipers(dt, sys.wiper && sys.key); ownTrain.wipe = cab.wiped;
   if (cab.wiperTurn !== strokes) { strokes = cab.wiperTurn; if (sys.wiper) sound.wiper(conditions.rain * day); }
-  setTrainGlass(1 - Math.min(1, sun * 1.4)); wetTime += dt; leadTrain.wipe = conditions.rain * day > 0.08 ? 0.5 - 0.5 * Math.cos(wetTime * 2.6 + 1) : 0;
-  ownTrain.update(s, sim.doors, lights);
+  eye.copy(camera.position).add(at); watchTrainsFrom(eye); setTrainGlass(1 - Math.min(1, sun * 1.4)); wetTime += dt; leadTrain.wipe = conditions.rain * day > 0.08 ? 0.5 - 0.5 * Math.cos(wetTime * 2.6 + 1) : 0;
+  ownTrain.reach = sys.pantograph * sys.pantograph * (3 - 2 * sys.pantograph); ownTrain.update(s, sim.doors, lights);
+  showDriver(dt);
+  const lit = sparks.update(dt, ownTrain.contacts, sys.pantograph === 1, sim.train.v, conditions.rain * day, sim.train.traction, 1 - day * outdoorLight);
+  if (lit >= 0 && running) sound.spark(1 / (1 + face.copy(ownTrain.contacts[lit]).sub(at).distanceTo(camera.position) / 22));
   const front = lead.sim.train.s;
   leadTrain.group.visible = !Number.isFinite(lead.tail()) ? false : front - s < 900;
   if (leadTrain.group.visible) leadTrain.update(front, lead.sim.doors.closed ? closed : lead.sim.doors, true);
   signals.update(sim);
   eye.copy(camera.position).add(at);
   rain.update(dt, conditions.rain * day, s, camera.position, at, rig, outdoorLight, sys.key ? sys.headlight / 2 : 0);
-  oncoming.update(traffic.near, s, eye, conditions, dt);
+  oncoming.update(traffic.near, s, eye, conditions, dt); gates.update(sim, traffic.near, s, dt);
   camera.updateMatrixWorld(); sight.setFromProjectionMatrix(sightline.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)); passengers.update(scenery(), dt);
   if (cab.group.visible) {
     lightCab(s, sun, here, dt);
@@ -363,6 +370,14 @@ function draw(dt: number) {
     const falling = conditions.rain * day * (here >= 0 && s < STATIONS[here].chainage + 4 ? 0.35 : 1);
     cab.rain(dt, falling, sim.train.v, pipeline.wantBehind ? pipeline.behind.texture : null, pipeline.size.x, pipeline.size.y);
   }
+}
+
+/** The man in the cab, for the cameras outside. The light in there is the cab lamp, or what the desk and the street give. */
+const face = new THREE.Vector3();
+function showDriver(dt: number) {
+  const { train, doors } = sim, coach = ownTrain.coach(0), away = face.copy(coach.position).sub(at).distanceTo(camera.position), dim = 1 - day * outdoorLight, glow = (sys.cabLight && sys.key ? 0.5 : 0.05) + 0.07 * dim;
+  setCabGlow(glow);
+  driver.update(coach, { notch, moving: !train.stopped, toStop: sim.toMarker, serving: sim.serving, doorsOpen: doors.state === 'open' || doors.state === 'opening', doorSide: doors.side, emergency: train.emergency, horn: held === 'horn', pull: train.a }, views.current !== 'cab' && away < 160, glow, dt);
 }
 
 // What the cab's windows let in: sky and ground outdoors, passing lamps in the tunnel, the hall lights in a station.
@@ -419,7 +434,7 @@ renderer.setAnimationLoop(frame);
 
 // Test hook for local development only.
 if (import.meta.env.DEV) Object.assign(window, { __sim: {
-  get sim() { return sim; }, pipeline, get sys() { return sys; }, get traffic() { return traffic; }, oncoming, cab, act, setNotch, renderer, scene, camera, views, setView, sound, begin, passengers, city, stations: STATIONS,
+  get sim() { return sim; }, pipeline, get sys() { return sys; }, get traffic() { return traffic; }, oncoming, cab, act, setNotch, renderer, scene, camera, views, setView, sound, begin, passengers, driver, gates, sparks, ownTrain, city, stations: STATIONS,
   get conditions() { return conditions; },
   /** Runs the simulation forward without drawing. */
   skip(seconds: number) { let owed = 0; for (let t = 0; t < seconds && !sim.finished; t += STEP) { advance(STEP, true); if ((owed += STEP) >= 0.1) { owed -= 0.1; passengers.step(scenery()); } } world.update(sim.train.s, true); city.update(sim.train.s, 0, true); },

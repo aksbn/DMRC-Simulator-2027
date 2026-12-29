@@ -1,4 +1,5 @@
 import { TRAIN } from '../route/yellowLine';
+import people from '../world/people.json';
 import type { Seat, Way } from '../world/platform-plan';
 import { BODY, EDGE_COMFORT, EDGE_LIMIT, PlatformMap, type Spot } from './platform-map';
 
@@ -7,6 +8,12 @@ export const DOOR_CENTRES = [-7.85, -2.65, 2.65, 7.85] as const;
 export const DOORS = TRAIN.coaches * DOOR_CENTRES.length;
 /** Chainage of a door. `way` is 1 for our southbound trains and -1 for northbound ones. */
 export const doorChainage = (front: number, door: number, way: number) => front - way * ((Math.floor(door / DOOR_CENTRES.length) + 0.5) * TRAIN.coachLength + DOOR_CENTRES[door % DOOR_CENTRES.length]);
+
+/** The first coach in the direction of travel is reserved for women. */
+export const WOMENS_DOORS = DOOR_CENTRES.length;
+const WOMAN = people.people.map((p) => p.sex === 'f');
+/** By which body they have been given. */
+export const isWoman = (look: number) => WOMAN[look] ?? false;
 
 export const TICK = 0.1;
 /** What a person's body is doing, for whoever draws them. */
@@ -138,8 +145,8 @@ export class PlatformPeople {
 
   /** Lines up beside the nearest door of a train that is on its way in, leaving the middle clear for those getting off. */
   private queue(p: Person, edge: number) {
-    const { a, out, way } = this.map.plan.edges[edge], { front } = this.trains[edge], coach = TRAIN.coachLength, guess = Math.floor(((front - p.c) * way) / coach) * DOOR_CENTRES.length; let best: Person['door'], cost = 16, at = 0;
-    for (let door = Math.max(0, guess - 4); door < Math.min(DOORS, guess + 8); door++) { const c = doorChainage(front, door, way); for (const side of [-1, 1]) for (let row = 0; row < 3; row++) {
+    const { a, out, way } = this.map.plan.edges[edge], { front } = this.trains[edge], coach = TRAIN.coachLength, guess = Math.floor(((front - p.c) * way) / coach) * DOOR_CENTRES.length; const men = !isWoman(p.look); let best: Person['door'], cost = men && guess < WOMENS_DOORS ? 36 : 16, at = 0;
+    for (let door = Math.max(men ? WOMENS_DOORS : 0, guess - 4); door < Math.min(DOORS, guess + 8); door++) { const c = doorChainage(front, door, way); for (const side of [-1, 1]) for (let row = 0; row < 3; row++) {
       if (this.queues.has(`${edge}/${door}/${side}/${row}`)) continue; const e = Math.abs(c + side * 1.15 - p.c) + row * 2.2; if (e < cost && this.map.walkable(c + side * 1.15, a - out * (EDGE_COMFORT + 0.05 + row * 0.75))) { cost = e; best = { edge, door, side, row }; at = c + side * 1.15; } break; } }
     if (!best) return false;
     p.door = best; this.queues.add(this.slot(best)); p.timer = 4 + this.random() * 14; this.walkTo(p, { c: at + (this.random() - 0.5) * 0.16, a: a - out * (EDGE_COMFORT + 0.05 + best.row * 0.75) }); p.state = 'queue'; return true;

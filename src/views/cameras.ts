@@ -18,7 +18,7 @@ const CAB = { fov: 68, pitch: -0.136, yawLimit: 1.9, minPitch: -0.9, maxPitch: 0
 /** Cameras that circle the train. Front and back start on the outer side, clear of trains on the other track: the point they watch (metres behind the front, and up), where they start and how far away. */
 const ORBIT = {
   outside: { fov: 55, back: 13, up: 2.3, yaw: 0.55, pitch: 0.24, distance: 24 },
-  front:   { fov: 46, back: 1.5, up: 2.15, yaw: Math.PI + 0.5, pitch: 0.06, distance: 11.5 },
+  front:   { fov: 46, back: 1.5, up: 2.15, yaw: Math.PI + 0.3, pitch: 0.06, distance: 11.5 }, // the driver shows through his window from here
   back:    { fov: 46, back: TRAIN.length - 1.5, up: 2.15, yaw: -0.5, pitch: 0.1, distance: 12.5 },
 };
 const LOWEST = -0.12, HIGHEST = 1.35, CLOSEST = 4.5, FARTHEST = 90;

@@ -37,8 +37,8 @@ export function stationAt(c: number): number {
 /** 0 deep in the tunnel, 1 in the open. */
 export const opennessAt = (c: number) => Math.max(0, Math.min(1, (elevationAt(c) + 7) / 2.5));
 
-/** Height of the contact wire above the rail: high in the open, low in the tunnels. */
-export const CONTACT = { open: 4.7, tunnel: 4.279, ease: 25 };
+/** Height of the contact wire above the rail: high in the open, judged from photographs of the line, and low in the tunnels. */
+export const CONTACT = { open: 5.2, tunnel: 4.279, ease: 25 };
 /** Metres from the portal at which each ramp's wire has come down fully, found once. */
 const portals: { at: number; side: number }[] = [];
 for (let c = STATIONS[0].chainage, was = elevationAt(c) <= TUNNEL_BELOW; c < STATIONS[STATIONS.length - 1].chainage; c++) {

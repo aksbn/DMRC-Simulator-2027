@@ -14,6 +14,8 @@ export type Headlight = 0 | 1 | 2; // off, dim, bright
 export const RM_LIMIT = 25; // km/h
 /** Seconds without touching a control before the alert, and then before the emergency brake. ESTIMATES. */
 export const VIGILANCE = { quiet: 45, grace: 6 };
+/** Seconds the pantographs take to rise or fold. ESTIMATE. */
+export const PANTOGRAPH_TIME = 4.5;
 
 /** Everything the driver's switches control besides the lever, reverser and doors. No graphics, so it can be tested. */
 export class CabSystems {
@@ -25,6 +27,8 @@ export class CabSystems {
   wiper = false;
   cabLight = false;
   consoleLight = true;
+  /** Pantographs: 1 on the wire, 0 folded on the roof. They follow the master key. */
+  pantograph = 1;
   /** ATO is driving at the moment. */
   atoRunning = false;
   vigilance: 'ok' | 'alert' = 'ok';
@@ -93,9 +97,16 @@ export class CabSystems {
   }
 
   private apply() {
-    this.sim.interlock = !this.key || this.parking;
+    this.sim.interlock = !this.key || this.parking || this.pantograph < 1;
     this.sim.train.parking = this.parking;
     this.sim.speedCap = this.mode === 'RM' ? RM_LIMIT * KMH : Infinity;
+  }
+
+  /** Raises or folds the pantographs; call every step. There is no traction until they are on the wire. Returns what has just begun or ended. */
+  power(dt: number): 'rising' | 'folding' | 'up' | 'down' | null {
+    const goal = this.key ? 1 : 0, was = this.pantograph; if (was === goal) return null;
+    this.pantograph = goal ? Math.min(1, was + dt / PANTOGRAPH_TIME) : Math.max(0, was - dt / PANTOGRAPH_TIME); this.apply();
+    return this.pantograph === goal ? (goal ? 'up' : 'down') : was === 1 - goal ? (goal ? 'rising' : 'folding') : null;
   }
 
   /** Lets the demonstration autopilot get going without the driver. */

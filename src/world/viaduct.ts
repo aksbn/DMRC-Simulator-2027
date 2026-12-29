@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { elevationAt, headingAt, positionAt, TUNNEL_BELOW, VIADUCT_FROM } from '../route/track';
 import { STATIONS } from '../route/yellowLine';
 import { daylit } from './daylight';
-import { GAUGE, otherTrackAt, stationSpan, TUNNEL, VIADUCT } from './layout';
+import { GAUGE, otherTrackAt, stationSpan, TUNNEL, VIADUCT, CONTACT } from './layout';
 import { trackToWorld, type ProfilePoint } from './sweep';
 import { surface } from './textures';
 import { emblem } from './livery';
@@ -20,8 +20,10 @@ export const OPEN_FLOOR = -0.42;
 const WALK = 0.07;
 const PARAPET = 0.49;
 const WALL = 0.24;
-const WIRE = 4.7;
-const BORE_WIRE = 4.279;
+const WIRE = CONTACT.open;
+const BORE_WIRE = CONTACT.tunnel;
+/** The masts were measured for a wire at 4.7 m; they stand this much taller. */
+const LIFT = WIRE - 4.7;
 const WIRE_RADIUS = 0.008;
 const ISLAND_EASE = 120;
 const PORTAL_EASE = 25;
@@ -465,14 +467,14 @@ const wireSection = (y: number, radius: number): Profile => [
   [radius, y], [radius * 0.58, y - radius], [-radius * 0.58, y - radius], [-radius, y],
 ];
 const DROPPER = openTemplate(tube(0.0055, 0.0055, 1, 0.5, 4));
-const MAST = openTemplate(openBox(0.144, 6.30, 0.14, 0, 3.15), openBox(0.20, 0.037, 0.198, 0, 6.30),
+const MAST = openTemplate(openBox(0.144, 6.30 + LIFT, 0.14, 0, (6.30 + LIFT) / 2), openBox(0.20, 0.037, 0.198, 0, 6.30 + LIFT),
   openBox(0.33, 0.074, 0.33, 0, 0.037), openBox(0.23, 0.16, 0.24, 0, 0.12));
 const ARM = openTemplate(
-  openBeam(at(0, 5.89), at(2.49, 5.89, -0.12), 0.052),
-  openBeam(at(0, 4.91), at(2.33, 5.89, -0.12), 0.045),
-  openBeam(at(1.49, 5.55, -0.08), at(2.49, 4.80, -0.12), 0.027),
-  openBeam(at(2.49, 4.80, -0.12), at(2.49, 4.63, 0), 0.023),
-  openBox(0.20, 0.081, 0.19, 0, 5.89), openBox(0.20, 0.081, 0.19, 0, 4.91),
+  openBeam(at(0, 5.89 + LIFT), at(2.49, 5.89 + LIFT, -0.12), 0.052),
+  openBeam(at(0, 4.91 + LIFT), at(2.33, 5.89 + LIFT, -0.12), 0.045),
+  openBeam(at(1.49, 5.55 + LIFT, -0.08), at(2.49, 4.80 + LIFT, -0.12), 0.027),
+  openBeam(at(2.49, 4.80 + LIFT, -0.12), at(2.49, 4.63 + LIFT, 0), 0.023),
+  openBox(0.20, 0.081, 0.19, 0, 5.89 + LIFT), openBox(0.20, 0.081, 0.19, 0, 4.91 + LIFT),
 );
 const INSULATOR = openTemplate(...[0, 1, 2, 3, 4].map((i) => tube(0.053, 0.053, 0.022, 0.25 + i * 0.048, 8))
   .concat(tube(0.022, 0.022, 0.26, 0.345, 8)).map((g) => g.rotateZ(-Math.PI / 2)));
@@ -561,6 +563,14 @@ function plateMaterial() {
   return (plateSheet = daylit({ map, roughness: 0.85 }));
 }
 
+let warning: THREE.Material | undefined;
+/** Red on white: the live wire above. */
+function warningMaterial() {
+  if (warning) return warning; const c = document.createElement('canvas'); c.width = 512; c.height = 384; const g = c.getContext('2d')!; g.fillStyle = '#f1efe9'; g.fillRect(0, 0, 512, 384); g.strokeStyle = '#b3241c'; g.lineWidth = 12; g.strokeRect(14, 14, 484, 356); g.fillStyle = '#b3241c'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = '700 88px "Kohinoor Devanagari", "Noto Sans Devanagari", Arial, sans-serif'; g.fillText('सावधान', 256, 92); g.font = '800 82px "Helvetica Neue", Arial, sans-serif'; g.fillText('CAUTION', 256, 200); g.font = '700 58px "Helvetica Neue", Arial, sans-serif'; g.fillText('25000 VOLTS', 256, 300);
+  const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8; return (warning = daylit({ map, roughness: 0.8 }));
+}
+
 function plateGeometry(km: number, mast: number) {
   const parts: THREE.BufferGeometry[] = [];
   const tile = (n: number, w: number, h: number, x: number, y: number, z: number) => {
@@ -599,8 +609,8 @@ function mastDetails(meshes: OpenMeshes, from: number, to: number, shade: Shade,
       // Reflect the cantilever for the opposite track while keeping its registration arm over the next span.
       const yaw = side < 0 ? 0 : Math.PI;
       arms.push({ c, right, up: 0, yaw, light });
-      ceramics.push({ c, right, up: 5.89, yaw, light });
-      ceramics.push({ c, right, up: 4.99, yaw, light, scaleY: 0.9 });
+      ceramics.push({ c, right, up: 5.89 + LIFT, yaw, light });
+      ceramics.push({ c, right, up: 4.99 + LIFT, yaw, light, scaleY: 0.9 });
     }
   }
   meshes.repeat(M.metal, MAST, poles);
@@ -617,6 +627,7 @@ function mastDetails(meshes: OpenMeshes, from: number, to: number, shade: Shade,
   for (const { c, right, light } of poles) {
     const ours = right < 0, metre = ((c % 1000) + 1000) % 1000, mast = 2 * Math.floor(metre / mastSpacing) + (ours ? 2 : 1), up = 3.05, yaw = ours ? 0.12 : Math.PI + 0.12;
     meshes.place(M.darkMetal, openBox(PLATE_W + 0.02, PLATE_H + 0.02, 0.012, 0, 0, 0.125), { c, right, up, yaw, light });
+    meshes.place(M.darkMetal, openBox(0.44, 0.34, 0.012, 0, 0, 0.125), { c, right, up: 4.05, yaw, light }); meshes.place(warningMaterial(), new THREE.PlaneGeometry(0.42, 0.315).translate(0, 0, 0.133), { c, right, up: 4.05, yaw, light });
     meshes.place(plateMaterial(), plateGeometry(Math.max(0, Math.floor(c / 1000)), mast).translate(0, 0, 0.133), { c, right, up, yaw, light });
   }
 }
@@ -635,7 +646,7 @@ export function addStationRailway(meshes: OpenMeshes, from: number, to: number, 
       const up = WIRE + messengerRise(c);
       const top = roofAt(right);
       const light = shade(c, [right, up]);
-      supports.push({ c, right, up: up + 0.22, scaleY: top - up - 0.22, light });
+      supports.push({ c, right, up: up + 0.22, scaleY: Math.max(0.02, top - up - 0.22), light });
       insulators.push({ c, right, up, light });
     }
   }

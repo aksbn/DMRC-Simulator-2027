@@ -108,7 +108,7 @@ export class TrainScreen extends Screen {
     this.text(sim.doors.closed ? 'Doors closed' : open === 1 ? `Doors open, ${sim.doors.side}` : `Doors ${sim.doors.state}`, 28, 236, 27, colour, 'left', 600);
 
     this.text('Lever', 28, 280, 24, '#b6c1c9');
-    this.text(sim.train.emergency ? 'EMERGENCY' : sys.mode === 'ATO' ? 'ATO' : notchLabel(notch), 28, 322, 40, sim.train.emergency ? '#ff4436' : notch > 0 ? '#6fd08c' : notch < 0 ? '#58a9ff' : '#fff', 'left', 700);
+    this.text(sim.train.emergency ? 'EMERGENCY' : sys.mode === 'ATO' ? 'ATO' : notchLabel(notch), 28, 322, sim.train.emergency ? 31 : 40, sim.train.emergency ? '#ff4436' : notch > 0 ? '#6fd08c' : notch < 0 ? '#58a9ff' : '#fff', 'left', 700);
     const bar = (y: number, label: string, v: number, c: string) => {
       this.text(label, 262, y, 25, '#b6c1c9');
       g.fillStyle = '#1c242b'; g.fillRect(350, y - 9, 262, 18);

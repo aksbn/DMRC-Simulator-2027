@@ -214,6 +214,10 @@ export class Sound {
 
   /** Compressed air as the parking brake goes on or off. */
   airRelease() { if (this.ctx) { this.vent(0, 0.9, 0.34); this.tone(120, 0, 0.08, 0.14, 'triangle'); } }
+  /** The pantographs being let up by air, or folding; then the strips meeting the wire. */
+  pantograph(what: 'rising' | 'folding' | 'up' | 'down') { if (!this.ctx) return; if (what === 'rising' || what === 'folding') { this.vent(0, 2.6, 0.2); this.tone(92, 0, 0.12, 0.12, 'triangle'); } else { this.hiss(0, 0.09, what === 'up' ? 900 : 320, 0.5, 1.2); this.tone(what === 'up' ? 210 : 95, 0, 0.12, 0.16, 'triangle'); } }
+  /** A spark at the wire: a few dry snaps. */
+  spark(near: number) { if (this.ctx) for (let i = 0, at = 0; i < 2 + Math.random() * 4; i++, at += 0.012 + Math.random() * 0.05) this.hiss(at, 0.016 + Math.random() * 0.02, 3600 + Math.random() * 3200, 0.5 * near, 0.9); }
   /** Squelch and tones around a call to the control centre. */
   radio() { if (this.ctx) { this.tone(1250, 0, 0.09, 0.1, 'square', this.speaker); this.hiss(0.1, 0.35, 1600, 0.35, 0.7, this.speaker); this.tone(980, 0.5, 0.07, 0.1, 'square', this.speaker); this.tone(1470, 0.6, 0.1, 0.1, 'square', this.speaker); } }
   /** Repeated buzz that asks the driver to respond. */

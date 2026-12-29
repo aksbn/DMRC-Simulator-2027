@@ -2,9 +2,10 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { positionAt } from '../route/track';
 import { STATIONS, TRAIN } from '../route/yellowLine';
-import { contactHeightAt, GAUGE } from './layout';
-import { DECALS, decalSheet, LAMP_Y, LAMPS, nosePaint, noseShell, noseZ, ROOF as roof, SIDE_END, YELLOW, type XY } from './livery';
+import { contactHeightAt } from './layout';
+import { DECALS, decalSheet, destinationBoard, DISPLAYS, womensSign, LAMP_Y, LAMPS, nosePaint, noseShell, noseZ, ROOF as roof, SIDE_END, WINDSCREEN, YELLOW, type XY } from './livery';
 import { DOOR_CENTRES } from '../sim/crowd';
+import { buildBogie, buildUnderfloor, buildUnderfloorPlain, buildWheelset, dusted, WHEEL } from './running-gear';
 import { baked, surface } from './textures';
 
 export interface CoachPose { position: THREE.Vector3; quaternion: THREE.Quaternion }
@@ -101,15 +102,17 @@ function diagram() {
 
 function makeMaterials() {
   return {
-    steel: baked({
+    steel: dusted(baked({
       ...surface('brushed-steel'), color: '#c3c1ba', metalness: 0.78, roughness: 0.56,
       normalScale: new THREE.Vector2(0.24, 0.24), envMapIntensity: 1.9,
-    }),
+    })),
     roof: standard('#a2a4a2', 0.5, 0.5),
     pale: standard('#9b9d98', 0.25, 0.6),
     grille: standard('#4c5052', 0.4, 0.7),
     crimson: standard('#3a1c1b', 0.25, 0.6),
     // Running gear: rust-brown frames, and wheels polished bright only where they meet the rail.
+    // Pantograph arms: bright signal red.
+    arm: standard('#c23a1e', 0.1, 0.5),
     rust: standard('#463d36', 0.15, 0.85),
     wheel: standard('#8f8a83', 0.7, 0.42),
     tread: standard('#c9cbca', 0.95, 0.16),
@@ -126,6 +129,11 @@ function makeMaterials() {
       opacity: 0.74, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true,
     }),
     darkGlass: standard('#0f1518', 0.3, 0.12),
+    // Windscreens: clear where a driver stands behind, otherwise as dark as before.
+    windscreen: new THREE.MeshStandardMaterial({ color: '#0d1417', metalness: 0.1, roughness: 0.05, transparent: true, opacity: 0.3, depthWrite: false, envMapIntensity: 1.2 }),
+    darkWindscreen: standard('#0a0f11', 0, 0.06),
+    cabWall: new THREE.MeshStandardMaterial({ color: '#7a7f7d', roughness: 0.8, side: THREE.DoubleSide, emissive: '#7a7f7d', emissiveIntensity: 0 }),
+    cabDesk: new THREE.MeshStandardMaterial({ color: '#17191b', roughness: 0.8, side: THREE.DoubleSide, emissive: '#17191b', emissiveIntensity: 0 }),
     trim: new THREE.MeshStandardMaterial({
       color: '#c2bcae', roughness: 0.66, emissive: '#c4ad86', emissiveIntensity: 0.13,
     }),
@@ -321,15 +329,6 @@ function buildShell(m: Materials, interior: boolean) {
     body.box(m.bright, 0.03, 0.035, 2 * SIDE_END, side * 1.558, 3.352); // gutter
   }
 
-  for (const [x, y, z, w, h, l] of [
-    [0, 0.66, 0, 1.8, 0.52, 4.2], [-0.78, 0.61, 3.44, 0.78, 0.54, 2.1],
-    [0.78, 0.67, -3.58, 0.88, 0.43, 2.35], [0.77, 0.67, 3.65, 0.78, 0.43, 1.78],
-    [-0.67, 0.67, -3.63, 0.85, 0.43, 2.25],
-  ]) {
-    body.box(m.machinery, w, h, l, x, y, z);
-    body.box(m.edge, 0.029, h * 0.72, l * 0.87, x + Math.sign(x || 1) * (w / 2 + 0.014), y, z);
-  }
-  for (const side of [-1, 1]) body.rod(m.rubber, 0.032, [side * 1.22, 0.83, -9.8], [side * 1.22, 0.83, 9.8]);
   // Ribs along the roof sheets.
   for (let i = -11; i <= 11; i++) { const x = i * 0.118, y = roofHeight(x); body.box(m.roof, 0.022, 0.018, 2 * SIDE_END, x, y + 0.006); }
   for (const z of [-5.6, 5.6]) airConditioner(body, m, z);
@@ -342,27 +341,25 @@ function roofHeight(x: number) {
   return THREE.MathUtils.lerp(y0, y1, (x - x0) / (x1 - x0));
 }
 
-/** Large roof unit: sloping sides with louvres, grilles at the ends and two fans on top. */
+/** Large roof unit, as bulky as the photographs show without touching the low wire of the tunnels: upright louvred sides and ends, two fans on top. */
 function airConditioner(body: Parts, m: Materials, z: number) {
-  const foot: XY[] = [[-1.2, 3.72], [-1.16, 3.9], [-0.88, 4.13], [0.88, 4.13], [1.16, 3.9], [1.2, 3.72]], L = 1.95, slope = 0.34;
-  const side = (y: number) => slope * THREE.MathUtils.smoothstep(y, 3.72, 4.13);
+  const foot: XY[] = [[-1.24, 3.7], [-1.22, 4.0], [-1.06, 4.17], [1.06, 4.17], [1.22, 4.0], [1.24, 3.7]], L = 2.12, slope = 0.14;
+  const side = (y: number) => slope * THREE.MathUtils.smoothstep(y, 3.7, 4.17);
   body.add(m.pale, profileSweep(foot, (_, y) => z - L + side(y), (_, y) => z + L - side(y)));
   for (const k of [-1, 1]) {
     const end = panel(k > 0 ? foot : foot.map(([x, y]): XY => [-x, y])); if (k < 0) end.rotateY(Math.PI);
     const p = end.getAttribute('position'); for (let i = 0; i < p.count; i++) p.setZ(i, z + k * (L - side(p.getY(i)))); end.computeVertexNormals(); body.add(m.pale, end);
-    body.box(m.grille, 1.5, 0.2, 0.03, 0, 3.93, z + k * (L - side(3.93) + 0.004));
-    // Louvres along the sloping sides.
-    for (const at of [-1.12, -0.38, 0.38, 1.12]) {
-      const g = new THREE.BoxGeometry(0.26, 0.02, 0.62).rotateZ(-k * 0.69).translate(k * 1.03, 4.012, z + at); body.add(m.grille, g);
-      for (let i = -2; i <= 2; i++) body.add(m.pale, new THREE.BoxGeometry(0.016, 0.03, 0.62).rotateZ(-k * 0.69).translate(k * (1.03 + i * 0.045), 4.018 - i * 0.037, z + at));
-    }
+    // Two louvred openings at each end, and a plate between them.
+    for (const x of [-0.62, 0.62]) { body.box(m.grille, 0.72, 0.25, 0.03, x, 3.97, z + k * (L - side(3.97) + 0.002)); for (let i = 0; i < 5; i++) body.box(m.pale, 0.72, 0.014, 0.05, x, 3.87 + i * 0.05, z + k * (L - side(3.97) + 0.004)); }
+    // Louvres along the upright sides.
+    for (const at of [-1.42, -0.48, 0.48, 1.42]) { body.box(m.grille, 0.03, 0.2, 0.74, k * 1.225, 3.87, z + at); for (let i = 0; i < 4; i++) body.box(m.pale, 0.05, 0.013, 0.74, k * 1.228, 3.795 + i * 0.05, z + at); }
     // Fan under a round guard.
-    const fan = z + k * 0.72;
-    body.rod(m.pale, 0.47, [0, 4.12, fan], [0, 4.155, fan], 28); body.rod(m.grille, 0.42, [0, 4.13, fan], [0, 4.158, fan], 28);
-    for (const r of [0.14, 0.27, 0.4]) body.add(m.edge, new THREE.TorusGeometry(r, 0.008, 5, 26).rotateX(Math.PI / 2).translate(0, 4.163, fan));
-    for (let i = 0; i < 4; i++) body.add(m.edge, new THREE.BoxGeometry(0.84, 0.01, 0.014).rotateY((i * Math.PI) / 4).translate(0, 4.163, fan));
+    const fan = z + k * 0.78;
+    body.rod(m.pale, 0.5, [0, 4.16, fan], [0, 4.185, fan], 28); body.rod(m.grille, 0.45, [0, 4.17, fan], [0, 4.188, fan], 28);
+    for (const r of [0.15, 0.29, 0.43]) body.add(m.edge, new THREE.TorusGeometry(r, 0.008, 5, 26).rotateX(Math.PI / 2).translate(0, 4.193, fan));
+    for (let i = 0; i < 4; i++) body.add(m.edge, new THREE.BoxGeometry(0.9, 0.01, 0.014).rotateY((i * Math.PI) / 4).translate(0, 4.193, fan));
   }
-  body.box(m.edge, 1.7, 0.012, 0.02, 0, 4.133, z);
+  body.box(m.edge, 2.0, 0.012, 0.02, 0, 4.173, z);
 }
 
 function floorPanel(width: number, length: number, z = 0, height = FLOOR) {
@@ -451,70 +448,18 @@ function buildDoor(m: Materials, interior: boolean) {
   return leaf.merge();
 }
 
-const WHEEL = 0.43, FLANGE = 0.03;
-
-/**
- * Two solid steel wheels pressed on an axle, turning together: there is no rubber tyre. Each has a coned tread, a flange
- * on its inner side that guides it, a dished web, and a hub. Lightening holes and paint marks show the turning.
- */
-function buildWheelset(m: Materials) {
-  const w = new Parts();
-  // Profile as [radius, distance outwards]; turned about the axle.
-  const lathe = (profile: [number, number][], material: THREE.Material, side: number) => {
-    const points = profile.map(([r, x]) => new THREE.Vector2(r, x)), g = new THREE.LatheGeometry(side > 0 ? points : points.map((p) => new THREE.Vector2(p.x, -p.y)).reverse(), 40).rotateZ(-Math.PI / 2);
-    w.add(material, g.translate(side * GAUGE / 2, 0, 0));
-  };
-  for (const side of [-1, 1]) {
-    lathe([[WHEEL + FLANGE - 0.012, -0.036], [WHEEL + FLANGE, -0.026], [WHEEL + FLANGE - 0.004, -0.012], [WHEEL + 0.006, 0.002], [WHEEL, 0.02], [WHEEL - 0.003, 0.085], [WHEEL - 0.012, 0.094]], m.tread, side);
-    lathe([[WHEEL - 0.012, 0.094], [WHEEL - 0.06, 0.094], [WHEEL - 0.066, 0.06], [0.3, 0.036], [0.2, 0.04], [0.15, 0.09], [0.145, 0.115], [0, 0.115]], m.wheel, side);
-    lathe([[0, -0.05], [0.15, -0.05], [0.16, -0.012], [0.3, -0.004], [WHEEL - 0.066, -0.03], [WHEEL + FLANGE - 0.012, -0.036]], m.wheel, side);
-    // Brake disc faces bolted to the web, holes, and a painted line across rim and hub.
-    for (let i = 0; i < 6; i++) { const a = (i * Math.PI) / 3; w.rod(m.rubber, 0.026, [side * (GAUGE / 2 + 0.03), Math.cos(a) * 0.255, Math.sin(a) * 0.255], [side * (GAUGE / 2 + 0.05), Math.cos(a) * 0.255, Math.sin(a) * 0.255], 12); }
-    w.box(m.pale, 0.006, 0.05, 0.016, side * (GAUGE / 2 + 0.096), WHEEL - 0.036, 0);
-  }
-  w.rod(m.wheel, 0.085, [-GAUGE / 2, 0, 0], [GAUGE / 2, 0, 0], 18);
-  // Gear case on the axle.
-  w.rod(m.rust, 0.19, [-0.34, 0, 0], [-0.16, 0, 0], 20);
-  return w.merge();
-}
-
-/** Bogie frame with axle boxes, rubber springs, air bags, motors and brake units. */
-function buildBogie(m: Materials) {
-  const bogie = new Parts();
-  for (const side of [-1, 1]) {
-    // Side frame: dropped in the middle, rising over each axle box.
-    const sole = new THREE.Shape([[-1.62, 0.5], [-1.62, 0.7], [-1.36, 0.79], [-0.82, 0.76], [-0.5, 0.6], [0.5, 0.6], [0.82, 0.76], [1.36, 0.79], [1.62, 0.7], [1.62, 0.5], [1.44, 0.6], [0.86, 0.58], [0.56, 0.4], [-0.56, 0.4], [-0.86, 0.58], [-1.44, 0.6]].map(([z, y]) => new THREE.Vector2(z, y)));
-    bogie.add(m.rust, new THREE.ExtrudeGeometry(sole, { depth: 0.17, bevelEnabled: false }).rotateY(-Math.PI / 2).translate(side * 1.1 + 0.085, 0, 0));
-    for (const z of [-1.14, 1.14]) {
-      // Axle box with a bolted end cap, between two pairs of layered springs.
-      bogie.box(m.rust, 0.26, 0.27, 0.3, side * 1.1, WHEEL, z);
-      bogie.rod(m.machinery, 0.115, [side * 1.23, WHEEL, z], [side * 1.265, WHEEL, z], 20); bogie.rod(m.edge, 0.05, [side * 1.262, WHEEL, z], [side * 1.28, WHEEL, z], 14);
-      for (let i = 0; i < 6; i++) { const a = (i * Math.PI) / 3; bogie.rod(m.edge, 0.012, [side * 1.263, WHEEL + Math.cos(a) * 0.088, z + Math.sin(a) * 0.088], [side * 1.275, WHEEL + Math.cos(a) * 0.088, z + Math.sin(a) * 0.088], 6); }
-      for (const k of [-1, 1]) for (let i = 0; i < 4; i++) bogie.add(i % 2 ? m.edge : m.rubber, new THREE.BoxGeometry(0.2, 0.27, 0.021).rotateX(k * 0.16).translate(side * 1.1, 0.5, z + k * (0.17 + i * 0.024)));
-      // Brake unit hugging the inner side of the wheel.
-      bogie.box(m.machinery, 0.16, 0.2, 0.2, side * 0.68, 0.6, z - Math.sign(z) * 0.5); bogie.box(m.rubber, 0.08, 0.22, 0.045, side * 0.84, 0.45, z - Math.sign(z) * 0.475);
-    }
-    // Air bag under the coach floor, a damper beside it and the lifting bracket.
-    for (let i = 0; i < 3; i++) bogie.add(m.rubber, new THREE.TorusGeometry(0.2, 0.05, 10, 24).rotateX(Math.PI / 2).translate(side * 0.95, 0.7 + i * 0.06, 0));
-    bogie.box(m.edge, 0.42, 0.03, 0.5, side * 0.95, 0.87, 0); bogie.rod(m.edge, 0.028, [side * 1.27, 0.5, -0.3], [side * 1.27, 0.82, 0.18], 10); bogie.rod(m.pale, 0.04, [side * 1.27, 0.5, -0.3], [side * 1.27, 0.66, -0.06], 10);
-    // Air pipe along the frame.
-    bogie.rod(m.rubber, 0.014, [side * 1.22, 0.83, -1.3], [side * 1.22, 0.83, 1.3], 6);
-  }
-  bogie.box(m.rust, 2.1, 0.2, 0.5, 0, 0.6);
-  for (const z of [-0.62, 0.62]) { bogie.rod(m.machinery, 0.2, [-0.12, 0.5, z], [0.5, 0.5, z], 18); for (let i = 0; i < 5; i++) bogie.rod(m.edge, 0.207, [i * 0.1 - 0.04, 0.5, z], [i * 0.1 - 0.025, 0.5, z], 18); }
-  return bogie.merge();
-}
-
 // Single-arm pantograph. The two arms fold and rise so that the head follows the wire: high in the open, low in tunnels.
-const PANTO = { z: 9.05, pivot: 4.03, foot: 0.62, lower: 1.12, upper: 0.98, head: 0.06, coupling: 1.32 };
+/** Coaches that carry one, counted from the front: about half, as photographs show. No official layout was found. */
+export const PANTO_COACHES = [1, 3, 4, 6];
+const PANTO = { z: -9.2, pivot: 4.03, foot: 0.62, lower: 1.12, upper: 0.98, head: 0.06, coupling: 1.32 };
 
-/** Fixed part: maroon base on ribbed insulators, the big supply insulator beside it and the cable to the next coach. */
+/** Fixed part: red base on ribbed insulators, the big supply insulator beside it and the cable to the next coach. */
 function buildPantographBase(m: Materials) {
   const p = new Parts();
   p.box(m.roof, 1.7, 0.04, 2.3, 0, 3.862, 0.1);
   for (const x of [-0.42, 0.42]) for (const z of [-0.55, 0.7]) { p.rod(m.rubber, 0.045, [x, 3.87, z], [x, 3.99, z], 12); for (const y of [3.885, 3.915, 3.945, 3.975]) p.rod(m.rubber, 0.074, [x, y, z], [x, y + 0.012, z], 16); }
-  for (const x of [-0.42, 0.42]) p.box(m.crimson, 0.075, 0.055, 1.42, x, 4.012, 0.08);
-  for (const z of [-0.58, 0.05, 0.72]) p.box(m.crimson, 0.92, 0.05, 0.075, 0, 4.012, z);
+  for (const x of [-0.42, 0.42]) p.box(m.arm, 0.075, 0.055, 1.42, x, 4.012, 0.08);
+  for (const z of [-0.58, 0.05, 0.72]) p.box(m.arm, 0.92, 0.05, 0.075, 0, 4.012, z);
   // Raising springs and the air cylinder, then the bearing the lower arm turns on.
   for (const x of [-0.13, 0.13]) { p.rod(m.crimson, 0.034, [x, 4.03, -0.35], [x, 4.03, 0.4], 12); p.rod(m.edge, 0.012, [x, 4.03, -0.5], [x, 4.03, 0.6], 6); }
   p.rod(m.crimson, 0.05, [-0.36, PANTO.pivot, PANTO.foot], [0.36, PANTO.pivot, PANTO.foot], 14); for (const x of [-0.3, 0.3]) p.box(m.crimson, 0.05, 0.12, 0.16, x, 4.04, PANTO.foot);
@@ -526,21 +471,21 @@ function buildPantographBase(m: Materials) {
 /** Arms are built along +z from their hinge. */
 function buildLowerArm(m: Materials) {
   const p = new Parts(), L = PANTO.lower;
-  p.rod(m.machinery, 0.04, [0, 0, 0], [0, 0, L], 14); p.rod(m.edge, 0.011, [0.1, -0.035, 0.12], [0.07, -0.045, L - 0.02], 6);
-  p.rod(m.machinery, 0.05, [-0.14, 0, L], [0.14, 0, L], 14); p.rod(m.crimson, 0.058, [-0.05, 0, 0], [0.05, 0, 0], 14);
+  p.rod(m.arm, 0.055, [0, 0, 0], [0, 0, L], 16); p.rod(m.edge, 0.011, [0.1, -0.035, 0.12], [0.07, -0.045, L - 0.02], 6);
+  p.rod(m.arm, 0.066, [-0.16, 0, L], [0.16, 0, L], 16); p.rod(m.crimson, 0.058, [-0.05, 0, 0], [0.05, 0, 0], 14);
   return p.merge();
 }
 function buildUpperArm(m: Materials) {
   const p = new Parts(), L = PANTO.upper;
-  p.rod(m.machinery, 0.031, [0, 0, 0], [0, 0, L], 12); p.rod(m.edge, 0.009, [-0.08, -0.03, 0.05], [-0.06, -0.03, L - 0.04], 6); p.rod(m.machinery, 0.026, [-0.32, 0, L], [0.32, 0, L], 10);
+  p.rod(m.arm, 0.042, [0, 0, 0], [0, 0, L], 14); p.rod(m.edge, 0.009, [-0.08, -0.03, 0.05], [-0.06, -0.03, L - 0.04], 6); p.rod(m.arm, 0.03, [-0.34, 0, L], [0.34, 0, L], 10);
   return p.merge();
 }
 /** Collector head: two carbon strips with horns curving down at the ends. The origin is the top of the carbon. */
 function buildPantographHead(m: Materials) {
   const p = new Parts();
   for (const z of [-0.15, 0.15]) {
-    p.box(m.rubber, 1.06, 0.022, 0.05, 0, -0.011, z); p.box(m.edge, 1.1, 0.02, 0.036, 0, -0.032, z);
-    for (const s of [-1, 1]) { p.rod(m.machinery, 0.013, [s * 0.54, -0.024, z], [s * 0.72, -0.07, z], 8); p.rod(m.machinery, 0.013, [s * 0.72, -0.07, z], [s * 0.83, -0.17, z], 8); p.rod(m.machinery, 0.011, [s * 0.83, -0.17, z], [s * 0.85, -0.25, z], 8); }
+    p.box(m.rubber, 1.06, 0.03, 0.058, 0, -0.015, z); p.box(m.edge, 1.1, 0.02, 0.036, 0, -0.032, z);
+    for (const s of [-1, 1]) { p.rod(m.rubber, 0.018, [s * 0.54, -0.024, z], [s * 0.72, -0.07, z], 8); p.rod(m.rubber, 0.018, [s * 0.72, -0.07, z], [s * 0.83, -0.17, z], 8); p.rod(m.rubber, 0.015, [s * 0.83, -0.17, z], [s * 0.85, -0.25, z], 8); }
   }
   for (const s of [-1, 1]) { p.box(m.machinery, 0.03, 0.02, 0.34, s * 0.32, -0.05, 0); p.rod(m.edge, 0.014, [s * 0.32, -0.05, 0], [s * 0.32, -PANTO.head, 0], 8); }
   return p.merge();
@@ -646,15 +591,66 @@ function buildCabEnd(m: Materials, interior: boolean) {
   return nose.merge();
 }
 
+/** The two halves of the windscreen, just inside the painted frame. */
+function windscreen(parts: Parts, material: THREE.Material) {
+  for (const side of [-1, 1]) parts.add(material, nosePanel(WINDSCREEN.map(([x, y]): XY => [x * side, y]), -0.004));
+}
+/** The two destination displays. Their material is the board of whichever station the train is going to. */
+function buildDisplays() {
+  const p = new Parts(), blank = new THREE.MeshBasicMaterial();
+  DISPLAYS.forEach(({ x, y, w, h }, k) => {
+    // `x` is as seen from the front, which is the other way round in the coach's own frame.
+    const at = -x, g = nosePanel(rounded(at - w / 2, y - h / 2, at + w / 2, y + h / 2), 0.003), uv = g.getAttribute('uv'), q = g.getAttribute('position');
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, (k + 0.5 - (q.getX(i) - at) / w) / 2, 0.5 + (q.getY(i) - y) / h); p.add(blank, g);
+  });
+  return p.merge();
+}
+function buildDarkWindscreen(m: Materials) { const p = new Parts(); windscreen(p, m.darkWindscreen); return p.merge(); }
+
+/** Where the driver stands behind the left half of the windscreen, and how high his desk is, both in the coach's own frame. */
+export const CAB_PLACE = { x: -0.74, floor: FLOOR, z: 1.2 - PITCH / 2, desk: 2.31 };
+/** What shows of the driving cab from outside: clear glass, grey lining and a black desk of standing height, right across. */
+function buildDrivingCab(m: Materials) {
+  const cab = new Parts(), { x, desk } = CAB_PLACE, back = -8.92, top = 3.42;
+  windscreen(cab, m.windscreen);
+  // The lining stops just inside the moulded nose, which bends back towards the roof and the sides.
+  const sheet = (material: THREE.Material, columns: number, rows: (i: number) => [XYZ, XYZ]) => {
+    const position: number[] = [], index: number[] = []; for (let i = 0; i <= columns; i++) { const [a, b] = rows(i / columns); position.push(...a, ...b); if (i) index.push(2 * i - 2, 2 * i - 1, 2 * i, 2 * i, 2 * i - 1, 2 * i + 1); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(position, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((position.length / 3) * 2), 2)); g.setIndex(index); g.computeVertexNormals(); cab.add(material, g);
+  };
+  const edge = (px: number, y: number) => noseZ(px, y) + 0.05, wide = 1.36;
+  cab.box(m.cabWall, 2 * wide, top - FLOOR, 0.03, 0, (top + FLOOR) / 2, back);
+  for (const [material, y] of [[m.cabWall, top], [m.cabDesk, FLOOR + 0.02]] as const) sheet(material, 24, (k) => { const px = -wide + 2 * wide * k; return [[px, y, edge(px, y)], [px, y, back]]; });
+  for (const side of [-1, 1]) { // leaving the window of the cab door open
+    const px = side * wide, lining = (z0: number, z1: number, y0: number, y1: number) => cab.box(m.cabWall, 0.02, y1 - y0, z1 - z0, px, (y0 + y1) / 2, (z0 + z1) / 2);
+    sheet(m.cabWall, 16, (k) => { const y = FLOOR + (top - FLOOR) * k; return [[px, y, Math.min(edge(px, y), -9.65)], [px, y, -9.64]]; });
+    lining(-9.64, back, FLOOR, WINDOW_LOW); lining(-9.64, back, WINDOW_HIGH, top); lining(-9.0, back, WINDOW_LOW, WINDOW_HIGH);
+  }
+  // The desk follows the bend of the nose. Each profile lists metres behind the glass, then height.
+  const across = (profile: XY[], material: THREE.Material) => {
+    const position: number[] = [], index: number[] = [], columns = 44, n = profile.length;
+    for (let i = 0; i <= columns; i++) { const px = -1.36 + (2.72 * i) / columns, z = noseZ(px, 2.2); for (const [away, y] of profile) position.push(px, y, Math.max(z + away, 0.2 - PITCH / 2)); }
+    for (let i = 0; i < columns; i++) for (let j = 0; j < n - 1; j++) { const k = i * n + j; index.push(k, k + 1, k + n, k + 1, k + n + 1, k + n); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(position, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((position.length / 3) * 2), 2)); g.setIndex(index);
+    const flat = g.toNonIndexed(); flat.computeVertexNormals(); cab.add(material, flat);
+  };
+  across([[0.17, FLOOR], [0.17, desk - 0.1], [0.165, desk - 0.05], [0.172, desk - 0.02], [0.2, desk], [0.36, desk], [0.385, desk - 0.03]], m.cabDesk);
+  across([[0.385, desk - 0.03], [0.56, desk - 0.22], [0.86, desk - 0.27], [0.88, desk - 0.3], [0.88, FLOOR]], m.cabWall);
+  const at = (px: number, away: number) => noseZ(px, 2.2) + away, sloped = (material: THREE.Material, w: number, h: number, t: number, px: number, y: number, away: number) => cab.add(material, new THREE.BoxGeometry(w, h, t).rotateX(-0.83).translate(px, y, at(px, away)));
+  for (const k of [-0.15, 0.17]) { sloped(m.cabDesk, 0.27, 0.17, 0.02, x + k, desk - 0.115, 0.475); sloped(m.darkGlass, 0.24, 0.14, 0.004, x + k, desk - 0.107, 0.484); }
+  cab.box(m.cabDesk, 0.2, 0.05, 0.045, x + 0.02, desk + 0.022, at(x, 0.27)); // radio on the ledge
+  return cab.merge();
+}
+
 const disc = (x: number, y: number, r: number) => Array.from({ length: 20 }, (_, i): XY => [x + Math.cos(i * Math.PI / 10) * r, y + Math.sin(i * Math.PI / 10) * r]);
 function buildCabLights(m: Materials, trailing: boolean) {
   const lights = new Parts();
-  for (const side of [-1, 1]) for (const x of LAMPS) lights.add(trailing ? m.red : m.white, nosePanel(disc(side * x, LAMP_Y, trailing ? 0.05 : 0.058), 0.012));
+  for (const side of [-1, 1]) lights.add(trailing ? m.red : m.white, nosePanel(disc(side * LAMPS[trailing ? 0 : 1], LAMP_Y, trailing ? 0.05 : 0.058), 0.012));
   return lights.merge();
 }
 
 // Windscreen wipers: each turns on a pivot at the foot of its glass and rests against the middle door. --------------
-const PIVOT: XY = [0.86, 2.02], REST = 0.29, OUTER = -0.26;
+const PIVOT: XY = [0.86, 2.02], REST = 0.36, OUTER = -0.26;
 function buildWiper(m: Materials) {
   const w = new Parts();
   w.rod(m.machinery, 0.03, [0, 0, 0.03], [0, 0, -0.04], 14); w.box(m.edge, 0.034, 0.1, 0.02, 0, 0.03, -0.03);
@@ -670,19 +666,32 @@ const wiperFrames = [-1, 1].map((side) => {
   return { side, frame: new THREE.Matrix4().makeBasis(across, upward, inward).setPosition(foot.addScaledVector(inward, -0.03)) };
 });
 
+/** One pink sticker beside the first door and one beside the last, on each side of the first coach. */
+function buildWomensStickers() {
+  const material = new THREE.MeshStandardMaterial({ map: womensSign(), roughness: 0.45, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }), p = new Parts(), w = 0.46, h = 0.345, y = 2.63;
+  for (const side of [-1, 1]) for (const [door, k] of [[DOOR_CENTRES[0], 1], [DOOR_CENTRES[DOOR_CENTRES.length - 1], -1]]) {
+    const z = door + k * (DOOR_HALF + 0.46), g = sidePanel(rounded(z - w / 2, y - h / 2, z + w / 2, y + h / 2), side, 0.005), uv = g.getAttribute('uv'), at = g.getAttribute('position');
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.5 - (side * (at.getZ(i) - z)) / w, 0.5 + (at.getY(i) - y) / h); p.add(material, g);
+  }
+  return p.merge();
+}
+
 let materials: Materials | undefined;
 /** After dark the lit saloon shows through the windows; by day they look almost black. */
 export function setTrainGlass(dark: number) {
   if (!materials) return;
-  materials.glass.opacity = THREE.MathUtils.lerp(0.76, 0.26, dark); materials.trim.emissiveIntensity = THREE.MathUtils.lerp(0.13, 0.42, dark);
+  materials.glass.opacity = THREE.MathUtils.lerp(0.76, 0.26, dark); materials.windscreen.opacity = THREE.MathUtils.lerp(0.3, 0.16, dark); materials.trim.emissiveIntensity = THREE.MathUtils.lerp(0.13, 0.42, dark);
 }
+/** Light inside the driving cab, as seen from outside. */
+export function setCabGlow(level: number) { if (materials) materials.cabWall.emissiveIntensity = materials.cabDesk.emissiveIntensity = level; }
+let drivingCab: GeometryByMaterial | undefined;
 let common: ReturnType<typeof commonTemplates> | undefined;
 const templates = new Map<boolean, ReturnType<typeof coachTemplates>>();
 
 function commonTemplates(m: Materials) {
   return {
-    bogie: buildBogie(m), wheelset: buildWheelset(m), pantograph: buildPantographBase(m), lowerArm: buildLowerArm(m), upperArm: buildUpperArm(m), collector: buildPantographHead(m), bellows: buildBellows(m),
-    wiper: buildWiper(m), headlight: buildCabLights(m, false), tailLight: buildCabLights(m, true),
+    bogie: buildBogie(true), plainBogie: buildBogie(false), wheelset: buildWheelset(true), plainWheelset: buildWheelset(false), underfloor: buildUnderfloor(), plainUnderfloor: buildUnderfloorPlain(), pantograph: buildPantographBase(m), lowerArm: buildLowerArm(m), upperArm: buildUpperArm(m), collector: buildPantographHead(m), bellows: buildBellows(m),
+    wiper: buildWiper(m), darkWindscreen: buildDarkWindscreen(m), stickers: buildWomensStickers(), displays: buildDisplays(), headlight: buildCabLights(m, false), tailLight: buildCabLights(m, true),
   };
 }
 
@@ -711,6 +720,9 @@ class Instances {
     }
   }
 
+  /** Changes what the parts are made of. */
+  wear(material: THREE.Material) { for (const mesh of this.meshes) mesh.material = material; }
+
   set(index: number, matrix: THREE.Matrix4) {
     matrix.toArray(this.matrices.array, index * 16);
   }
@@ -721,6 +733,9 @@ class Instances {
   }
 }
 
+/** Where the camera is, in the world; and how near the wheels must be, in metres, to be drawn in full. */
+const watcher = new THREE.Vector3(1e6, 0, 0), FULL = 46;
+export const watchTrainsFrom = (eye: THREE.Vector3) => { watcher.copy(eye); };
 type View = 'cab' | 'outside';
 
 export class TrainModel {
@@ -730,8 +745,10 @@ export class TrainModel {
   private readonly noses: Instances;
   private readonly doors: Instances;
   private readonly saloons?: Instances;
-  private readonly bogies: Instances;
-  private readonly wheelsets: Instances;
+  /** Running gear and floor equipment: in full close to the camera, in outline further off. */
+  private readonly bogies: Instances[];
+  private readonly wheelsets: Instances[];
+  private readonly underfloors: Instances[];
   private readonly pantographs: Instances;
   private readonly lowerArms: Instances;
   private readonly upperArms: Instances;
@@ -740,6 +757,15 @@ export class TrainModel {
   private readonly headlights: Instances;
   private readonly tailLights: Instances;
   private readonly wipers: Instances;
+  private readonly darkWindscreens: Instances;
+  private readonly stickers: Instances;
+  private readonly displays: Instances;
+  /** Clear windscreen and fitted cab, only on the train that shows its driver. */
+  private readonly drivingCab?: Instances;
+  /** Pantographs: 1 on the wire, 0 folded on the roof. */
+  reach = 1;
+  /** Where each pantograph meets the wire, in the world. */
+  readonly contacts = PANTO_COACHES.map(() => new THREE.Vector3());
   /** Where the wipers are: 0 at rest, 1 at the far side of the glass. */
   wipe = 0;
   private readonly poses: CoachPose[] = Array.from({ length: TRAIN.coaches }, () => ({
@@ -764,7 +790,7 @@ export class TrainModel {
   private readonly along: (front: number, behind: number, out: THREE.Vector3) => void;
 
   /** `along` puts the train on another track or facing the other way; by default it runs south on ours. */
-  constructor(options?: { interior?: boolean; northbound?: boolean; along?: (front: number, behind: number, out: THREE.Vector3) => void }) {
+  constructor(options?: { interior?: boolean; crewed?: boolean; northbound?: boolean; along?: (front: number, behind: number, out: THREE.Vector3) => void }) {
     this.along = options?.along ?? ((front, behind, out) => { positionAt(front - behind, out); });
     this.contact = options?.northbound ? (front, behind) => front + behind : (front, behind) => front - behind;
     const interior = options?.interior ?? true;
@@ -781,21 +807,29 @@ export class TrainModel {
     this.ends = new Instances(group, 'Gangway ends', coach.end, 2 * (count - 1));
     this.noses = new Instances(group, 'Cab ends', coach.nose, 2);
     this.doors = new Instances(group, 'Sliding door leaves', coach.door, count * DOOR_CENTRES.length * 4, !interior);
-    this.bogies = new Instances(group, 'Bogie assemblies', shared.bogie, count * 2);
-    this.wheelsets = new Instances(group, 'Wheelsets', shared.wheelset, count * 4);
-    this.pantographs = new Instances(group, 'Pantographs', shared.pantograph, 2);
-    this.lowerArms = new Instances(group, 'Pantograph lower arms', shared.lowerArm, 2);
-    this.upperArms = new Instances(group, 'Pantograph upper arms', shared.upperArm, 2);
-    this.collectors = new Instances(group, 'Collector heads', shared.collector, 2);
+    this.bogies = [shared.bogie, shared.plainBogie].map((t) => new Instances(group, 'Bogie assemblies', t, count * 2));
+    this.wheelsets = [shared.wheelset, shared.plainWheelset].map((t) => new Instances(group, 'Wheelsets', t, count * 4));
+    this.underfloors = [shared.underfloor, shared.plainUnderfloor].map((t) => new Instances(group, 'Underfloor equipment', t, count));
+    this.pantographs = new Instances(group, 'Pantographs', shared.pantograph, PANTO_COACHES.length);
+    this.lowerArms = new Instances(group, 'Pantograph lower arms', shared.lowerArm, PANTO_COACHES.length);
+    this.upperArms = new Instances(group, 'Pantograph upper arms', shared.upperArm, PANTO_COACHES.length);
+    this.collectors = new Instances(group, 'Collector heads', shared.collector, PANTO_COACHES.length);
     this.bellows = new Instances(group, 'Gangway bellows', shared.bellows, count - 1);
     this.headlights = new Instances(group, 'Headlights', shared.headlight, 1);
     this.wipers = new Instances(group, 'Wipers', shared.wiper, 4);
+    this.darkWindscreens = new Instances(group, 'Dark windscreens', shared.darkWindscreen, 2);
+    if (options?.crewed) this.drivingCab = new Instances(group, 'Driving cab', drivingCab ??= buildDrivingCab(m), 1);
+    this.stickers = new Instances(group, 'Women’s coach stickers', shared.stickers, 1);
+    this.displays = new Instances(group, 'Destination displays', shared.displays, 2); this.bound(options?.northbound ? 0 : STATIONS.length - 1);
     this.tailLights = new Instances(group, 'Tail lights', shared.tailLight, 1);
     if (coach.saloon) {
       this.saloons = new Instances(group, 'Saloon fit-out', coach.saloon, count);
     }
     this.update(0, this.doorState, true);
   }
+
+  /** Shows where the train is going. */
+  bound(station: number) { this.displays.wear(destinationBoard(station)); }
 
   /** Where a coach is and how it is turned, for whoever rides in it. */
   coach(i: number): Readonly<CoachPose> { return this.poses[i]; }
@@ -809,11 +843,11 @@ export class TrainModel {
     const openSide = doors.side === 'right' ? 1 : -1;
     const first = this.view === 'cab' ? 1 : 0;
     const last = TRAIN.coaches - 1;
-    let wiperCount = 0, wheelCount = 0;
+    let wiperCount = 0; const wheelCount = [0, 0], bogieCount = [0, 0], floorCount = [0, 0], away = (p: THREE.Vector3) => (p.distanceToSquared(watcher) < FULL * FULL ? 0 : 1);
     const wipers = (end: THREE.Matrix4) => {
       for (const { side, frame } of wiperFrames) this.wipers.set(wiperCount++, this.swing.makeRotationZ(side * THREE.MathUtils.lerp(REST, OUTER, this.wipe)).premultiply(frame).premultiply(end));
     };
-    let endCount = 0, doorCount = 0, noseCount = 0, bogieCount = 0, pantoCount = 0, bridgeCount = 0;
+    let endCount = 0, doorCount = 0, noseCount = 0, darkCount = 0, pantoCount = 0, bridgeCount = 0;
 
     for (let i = 0; i < this.poses.length; i++) {
       const pose = this.span(front, i * PITCH, (i + 1) * PITCH, this.poses[i]);
@@ -822,17 +856,19 @@ export class TrainModel {
       const base = this.matrix.compose(pose.position, pose.quaternion, one);
       this.shells.set(i - first, base);
       this.saloons?.set(i - first, base);
-      if (i === 2 || i === last - 1) this.pantograph(pantoCount++, base, i * PITCH + PITCH / 2 + PANTO.z);
+      const plain = away(pose.position); this.underfloors[plain].set(floorCount[plain]++, base);
+      if (PANTO_COACHES.includes(i)) this.pantograph(pantoCount++, base, i * PITCH + PITCH / 2 + PANTO.z);
       if (i < last) this.ends.set(endCount++, base);
       if (i === 0) {
-        this.noses.set(noseCount++, base);
-        this.headlights.set(0, base); wipers(base);
+        this.displays.set(noseCount, base); this.noses.set(noseCount++, base);
+        if (this.drivingCab) this.drivingCab.set(0, base); else this.darkWindscreens.set(darkCount++, base);
+        this.headlights.set(0, base); wipers(base); this.stickers.set(0, base);
       }
       if (i > 0) {
         this.offset.multiplyMatrices(base, this.flip);
         this.ends.set(endCount++, this.offset);
         if (i === last) {
-          this.noses.set(noseCount++, this.offset);
+          this.displays.set(noseCount, this.offset); this.noses.set(noseCount++, this.offset); this.darkWindscreens.set(darkCount++, this.offset);
           this.tailLights.set(0, this.offset); wipers(this.offset);
         }
       }
@@ -854,8 +890,8 @@ export class TrainModel {
         const bogie = this.span(front, centre - 1.14, centre + 1.14, this.auxiliary);
         const frame = this.offset.compose(bogie.position, bogie.quaternion, one);
         // Wheels roll without slipping, so their angle is simply the distance travelled.
-        for (const axle of [-1.14, 1.14]) this.wheelsets.set(wheelCount++, this.swing.makeRotationX(-(front / WHEEL) % (2 * Math.PI)).setPosition(0, WHEEL, axle).premultiply(frame));
-        this.bogies.set(bogieCount++, frame);
+        const far = away(bogie.position); for (const axle of [-1.14, 1.14]) this.wheelsets[far].set(wheelCount[far]++, this.swing.makeRotationX(-(front / WHEEL) % (2 * Math.PI)).setPosition(0, WHEEL, axle).premultiply(frame));
+        this.bogies[far].set(bogieCount[far]++, frame);
       }
       if (i > first) {
         const leading = this.poses[i - 1];
@@ -870,10 +906,9 @@ export class TrainModel {
     this.shells.finish(TRAIN.coaches - first);
     this.saloons?.finish(TRAIN.coaches - first);
     this.ends.finish(endCount);
-    this.noses.finish(noseCount);
+    this.stickers.finish(first === 0 ? 1 : 0); this.noses.finish(noseCount); this.displays.finish(noseCount); this.darkWindscreens.finish(darkCount); this.drivingCab?.finish(first === 0 ? 1 : 0);
     this.doors.finish(doorCount);
-    this.bogies.finish(bogieCount);
-    this.wheelsets.finish(wheelCount);
+    for (const k of [0, 1]) { this.bogies[k].finish(bogieCount[k]); this.wheelsets[k].finish(wheelCount[k]); this.underfloors[k].finish(floorCount[k]); }
     for (const p of [this.pantographs, this.lowerArms, this.upperArms, this.collectors]) p.finish(pantoCount);
     this.bellows.finish(bridgeCount);
     this.headlights.finish(first === 0 && lights ? 1 : 0);
@@ -884,12 +919,13 @@ export class TrainModel {
   private pantograph(index: number, coach: THREE.Matrix4, behind: number) {
     const { pivot, foot, lower, upper, head, z } = PANTO, c = this.contact(this.front, behind);
     // The head rides the wire with a slight tremble at speed.
-    const rise = contactHeightAt(c) + 0.0035 * Math.sin(c * 1.9) * Math.sin(c * 0.37) - pivot - head;
+    const wire = contactHeightAt(c) + 0.0035 * Math.sin(c * 1.9) * Math.sin(c * 0.37) - pivot - head, rise = Math.max(0.05, wire * this.reach);
     // Both arms rise together; find the angle that brings the head to the wire.
     let a = 0.02, b = 1.1; for (let i = 0; i < 16; i++) { const m = (a + b) / 2; if (lower * Math.sin(m) + upper * Math.sin(m * PANTO.coupling) < rise) a = m; else b = m; }
     const low = (a + b) / 2, up = low * PANTO.coupling, kneeY = pivot + lower * Math.sin(low), kneeZ = foot - lower * Math.cos(low), topY = kneeY + upper * Math.sin(up), topZ = kneeZ + upper * Math.cos(up);
     const part = (list: Instances, y: number, along: number, turn: number) => list.set(index, this.offset.makeRotationX(turn).setPosition(0, y, z + along).premultiply(coach));
     part(this.pantographs, 0, 0, 0); part(this.lowerArms, pivot, foot, Math.PI + low); part(this.upperArms, kneeY, kneeZ, -up); part(this.collectors, topY + head, topZ, 0);
+    this.contacts[index].set(0, topY + head, z + topZ).applyMatrix4(coach);
   }
 
   private span(front: number, near: number, far: number, out: CoachPose) {

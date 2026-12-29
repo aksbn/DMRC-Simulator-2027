@@ -22,6 +22,9 @@ Needs Node.js 22.12 or newer.
   `src/world/passengers.ts` and `people.ts` draw them. `src/world/platform-plan.ts` holds the station sizes that both the scenery and the passengers use.
 - `src/sim/road-traffic.ts` drives the vehicles: distances, lanes, signals, bus stops and side streets. `src/world/city/streets.ts` works out the road
   from the map, `vehicles.ts` and `shape.ts` model each vehicle in code, and `traffic.ts` draws them. Vehicle designs and number plates are made up.
+- `src/world/running-gear.ts` models the wheels, bogies and underfloor equipment, and the dust on the lower body. `node scripts/fetch-gear-assets.mjs` fetches and packs their surfaces: ambientCG Metal021, Rust004 and Metal041B (CC0).
+- `src/world/platform-gates.ts` builds the half-height gates at six stations and the pink signs of the women's coach. `src/world/sparks.ts` draws sparks at the wire. `PANTO_COACHES` in `src/world/train.ts` lists the coaches with a pantograph.
+- `node scripts/make-driver.mjs` dresses the train operator seen through the front windows, from two of the packed people. `src/sim/driver-moves.ts` decides what he does and `src/world/driver.ts` acts it out.
 - `node scripts/fetch-people.mjs` downloads the original people (about 655 MB), restyles and packs them into `public/models/people`.
 - `npm run timetable` updates the saved running times after changing the route or train figures.
 - `node scripts/process-textures.mjs` turns the originals in `assets/source` into `public/textures`.
@@ -41,5 +44,6 @@ Unofficial fan project, not connected with DMRC. Track geometry and city layout 
 Open-source graphics used: Three.js, including its sky, shadows and SMAA (MIT); N8AO contact shading (CC0) and the postprocessing library it needs (Zlib).
 People and their movements are adapted from Microsoft Rocketbox (MIT, see `public/models/people/LICENSE-Rocketbox.md`).
 Cab materials from ambientCG (CC0): Plastic013A, Plastic004, Rubber004, Fabric061, Scratches005, Fingerprints009, SurfaceImperfections003 and 015.
+Wheel, bogie and underfloor surfaces from ambientCG (CC0): Metal021, Rust004, Metal041B.
 City materials from Poly Haven (CC0): dirt_floor, withered_grass, leafy_grass, concrete_debris, forrest_ground_01, floor_pavement, asphalt_02, asphalt_04, worn_mossy_plasterwall, red_brick_03, painted_plaster_wall, concrete_wall_008. Leaves from ambientCG (CC0): LeafSet013, LeafSet022, LeafSet023.
 Cab props from Poly Haven (CC0): clipboard, korean_fire_extinguisher_01, plastic_thermos, small_plastic_torch.
