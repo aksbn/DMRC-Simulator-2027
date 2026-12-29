@@ -5,8 +5,7 @@ All 37 stations, Samaypur Badli to Millennium City Centre Gurugram, on viaduct a
 
 **Play it: https://aksbn.github.io/DMRC-Simulator-2027/**
 
-This `source` branch holds the code. The `main` branch holds the finished game that the website serves; build it with
-`npx vite build --base ./` and copy `dist` over it.
+Every push to `main` tests the game, builds it and publishes the website (`.github/workflows/website.yml`).
 
 Needs Node.js 22.12 or newer.
 
